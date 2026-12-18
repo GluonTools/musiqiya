@@ -1,0 +1,12 @@
+# Automatall catalog entry. Package name, version, Python deps and the command
+# come from pyproject.toml; this file holds what the manager shows and checks.
+name: "Musiqiya"
+description: "Search YouTube for music, download it and see what you listen to most"
+category: media
+tags: [music, youtube, download, audio]
+icon: icon.svg
+system_dependencies:
+  - pygobject-build
+  - gtk4
+  - libadwaita
+  - ffmpeg      # converts the audio and adds tags and cover art

@@ -1,0 +1,39 @@
+# Musiqiya for Android, built with Flet: see README.md in this folder.
+[project]
+name = "musiqiya-phone"
+version = "0.1.0"
+description = "Listen to your Musiqiya music on the phone and share listening statistics with your computers"
+requires-python = ">=3.10"
+dependencies = [
+    "flet==1.1.4",
+    "flet-audio==1.1.4",
+    "flet-permission-handler==1.1.4",
+    "mutagen>=1.47",
+]
+
+[dependency-groups]
+dev = ["flet-cli==1.1.4", "flet-desktop==1.1.4"]
+
+[tool.flet]
+product = "Musiqiya"
+company = "Automatall"
+org = "org.automatall"
+bundle_id = "org.automatall.musiqiya"   # the Android app id: never change it, or phones see a different app
+copyright = "Automatall"
+
+[tool.flet.app]
+path = "app"                     # app/musiqiya links to ../src/musiqiya: the same code as the desktop app
+module = "main"
+exclude = ["musiqiya/ui", "musiqiya/app.py", "musiqiya/cli.py", "musiqiya/__pycache__"]
+
+[tool.flet.android]
+adaptive_icon_background = "#5b2a86"
+
+[tool.flet.android.permission]
+# The music folder is shared storage that a sync tool also writes to; reading the
+# other devices' logs and writing stars, tags and this phone's log there needs
+# "All files access" (Android 11+). Older Android versions use the two below.
+"android.permission.MANAGE_EXTERNAL_STORAGE" = true
+"android.permission.READ_EXTERNAL_STORAGE" = true
+"android.permission.WRITE_EXTERNAL_STORAGE" = true
+"android.permission.READ_MEDIA_AUDIO" = true

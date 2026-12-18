@@ -1,0 +1,1327 @@
+{
+ "source": "Our World in Data, carbon intensity of electricity (Ember; Energy Institute), CC BY 4.0",
+ "url": "https://ourworldindata.org/grapher/carbon-intensity-electricity.csv?v=1&csvType=full&useColumnShortNames=true",
+ "alpha3_to_alpha2": {
+  "ABW": "AW",
+  "AFG": "AF",
+  "AGO": "AO",
+  "AIA": "AI",
+  "ALA": "AX",
+  "ALB": "AL",
+  "AND": "AD",
+  "ARE": "AE",
+  "ARG": "AR",
+  "ARM": "AM",
+  "ASM": "AS",
+  "ATA": "AQ",
+  "ATF": "TF",
+  "ATG": "AG",
+  "AUS": "AU",
+  "AUT": "AT",
+  "AZE": "AZ",
+  "BDI": "BI",
+  "BEL": "BE",
+  "BEN": "BJ",
+  "BES": "BQ",
+  "BFA": "BF",
+  "BGD": "BD",
+  "BGR": "BG",
+  "BHR": "BH",
+  "BHS": "BS",
+  "BIH": "BA",
+  "BLM": "BL",
+  "BLR": "BY",
+  "BLZ": "BZ",
+  "BMU": "BM",
+  "BOL": "BO",
+  "BRA": "BR",
+  "BRB": "BB",
+  "BRN": "BN",
+  "BTN": "BT",
+  "BVT": "BV",
+  "BWA": "BW",
+  "CAF": "CF",
+  "CAN": "CA",
+  "CCK": "CC",
+  "CHE": "CH",
+  "CHL": "CL",
+  "CHN": "CN",
+  "CIV": "CI",
+  "CMR": "CM",
+  "COD": "CD",
+  "COG": "CG",
+  "COK": "CK",
+  "COL": "CO",
+  "COM": "KM",
+  "CPV": "CV",
+  "CRI": "CR",
+  "CUB": "CU",
+  "CUW": "CW",
+  "CXR": "CX",
+  "CYM": "KY",
+  "CYP": "CY",
+  "CZE": "CZ",
+  "DEU": "DE",
+  "DJI": "DJ",
+  "DMA": "DM",
+  "DNK": "DK",
+  "DOM": "DO",
+  "DZA": "DZ",
+  "ECU": "EC",
+  "EGY": "EG",
+  "ERI": "ER",
+  "ESH": "EH",
+  "ESP": "ES",
+  "EST": "EE",
+  "ETH": "ET",
+  "FIN": "FI",
+  "FJI": "FJ",
+  "FLK": "FK",
+  "FRA": "FR",
+  "FRO": "FO",
+  "FSM": "FM",
+  "GAB": "GA",
+  "GBR": "GB",
+  "GEO": "GE",
+  "GGY": "GG",
+  "GHA": "GH",
+  "GIB": "GI",
+  "GIN": "GN",
+  "GLP": "GP",
+  "GMB": "GM",
+  "GNB": "GW",
+  "GNQ": "GQ",
+  "GRC": "GR",
+  "GRD": "GD",
+  "GRL": "GL",
+  "GTM": "GT",
+  "GUF": "GF",
+  "GUM": "GU",
+  "GUY": "GY",
+  "HKG": "HK",
+  "HMD": "HM",
+  "HND": "HN",
+  "HRV": "HR",
+  "HTI": "HT",
+  "HUN": "HU",
+  "IDN": "ID",
+  "IMN": "IM",
+  "IND": "IN",
+  "IOT": "IO",
+  "IRL": "IE",
+  "IRN": "IR",
+  "IRQ": "IQ",
+  "ISL": "IS",
+  "ISR": "IL",
+  "ITA": "IT",
+  "JAM": "JM",
+  "JEY": "JE",
+  "JOR": "JO",
+  "JPN": "JP",
+  "KAZ": "KZ",
+  "KEN": "KE",
+  "KGZ": "KG",
+  "KHM": "KH",
+  "KIR": "KI",
+  "KNA": "KN",
+  "KOR": "KR",
+  "KWT": "KW",
+  "LAO": "LA",
+  "LBN": "LB",
+  "LBR": "LR",
+  "LBY": "LY",
+  "LCA": "LC",
+  "LIE": "LI",
+  "LKA": "LK",
+  "LSO": "LS",
+  "LTU": "LT",
+  "LUX": "LU",
+  "LVA": "LV",
+  "MAC": "MO",
+  "MAF": "MF",
+  "MAR": "MA",
+  "MCO": "MC",
+  "MDA": "MD",
+  "MDG": "MG",
+  "MDV": "MV",
+  "MEX": "MX",
+  "MHL": "MH",
+  "MKD": "MK",
+  "MLI": "ML",
+  "MLT": "MT",
+  "MMR": "MM",
+  "MNE": "ME",
+  "MNG": "MN",
+  "MNP": "MP",
+  "MOZ": "MZ",
+  "MRT": "MR",
+  "MSR": "MS",
+  "MTQ": "MQ",
+  "MUS": "MU",
+  "MWI": "MW",
+  "MYS": "MY",
+  "MYT": "YT",
+  "NAM": "NA",
+  "NCL": "NC",
+  "NER": "NE",
+  "NFK": "NF",
+  "NGA": "NG",
+  "NIC": "NI",
+  "NIU": "NU",
+  "NLD": "NL",
+  "NOR": "NO",
+  "NPL": "NP",
+  "NRU": "NR",
+  "NZL": "NZ",
+  "OMN": "OM",
+  "PAK": "PK",
+  "PAN": "PA",
+  "PCN": "PN",
+  "PER": "PE",
+  "PHL": "PH",
+  "PLW": "PW",
+  "PNG": "PG",
+  "POL": "PL",
+  "PRI": "PR",
+  "PRK": "KP",
+  "PRT": "PT",
+  "PRY": "PY",
+  "PSE": "PS",
+  "PYF": "PF",
+  "QAT": "QA",
+  "REU": "RE",
+  "ROU": "RO",
+  "RUS": "RU",
+  "RWA": "RW",
+  "SAU": "SA",
+  "SDN": "SD",
+  "SEN": "SN",
+  "SGP": "SG",
+  "SGS": "GS",
+  "SHN": "SH",
+  "SJM": "SJ",
+  "SLB": "SB",
+  "SLE": "SL",
+  "SLV": "SV",
+  "SMR": "SM",
+  "SOM": "SO",
+  "SPM": "PM",
+  "SRB": "RS",
+  "SSD": "SS",
+  "STP": "ST",
+  "SUR": "SR",
+  "SVK": "SK",
+  "SVN": "SI",
+  "SWE": "SE",
+  "SWZ": "SZ",
+  "SXM": "SX",
+  "SYC": "SC",
+  "SYR": "SY",
+  "TCA": "TC",
+  "TCD": "TD",
+  "TGO": "TG",
+  "THA": "TH",
+  "TJK": "TJ",
+  "TKL": "TK",
+  "TKM": "TM",
+  "TLS": "TL",
+  "TON": "TO",
+  "TTO": "TT",
+  "TUN": "TN",
+  "TUR": "TR",
+  "TUV": "TV",
+  "TWN": "TW",
+  "TZA": "TZ",
+  "UGA": "UG",
+  "UKR": "UA",
+  "UMI": "UM",
+  "URY": "UY",
+  "USA": "US",
+  "UZB": "UZ",
+  "VAT": "VA",
+  "VCT": "VC",
+  "VEN": "VE",
+  "VGB": "VG",
+  "VIR": "VI",
+  "VNM": "VN",
+  "VUT": "VU",
+  "WLF": "WF",
+  "WSM": "WS",
+  "YEM": "YE",
+  "ZAF": "ZA",
+  "ZMB": "ZM",
+  "ZWE": "ZW"
+ },
+ "countries": {
+  "AW": {
+   "name": "Aruba",
+   "year": 2024,
+   "g_per_kwh": 550.0
+  },
+  "AF": {
+   "name": "Afghanistan",
+   "year": 2024,
+   "g_per_kwh": 131.3
+  },
+  "AO": {
+   "name": "Angola",
+   "year": 2024,
+   "g_per_kwh": 185.4
+  },
+  "AL": {
+   "name": "Albania",
+   "year": 2024,
+   "g_per_kwh": 25.2
+  },
+  "AE": {
+   "name": "United Arab Emirates",
+   "year": 2024,
+   "g_per_kwh": 467.5
+  },
+  "AR": {
+   "name": "Argentina",
+   "year": 2025,
+   "g_per_kwh": 346.0
+  },
+  "AM": {
+   "name": "Armenia",
+   "year": 2025,
+   "g_per_kwh": 211.9
+  },
+  "AS": {
+   "name": "American Samoa",
+   "year": 2024,
+   "g_per_kwh": 611.1
+  },
+  "AG": {
+   "name": "Antigua and Barbuda",
+   "year": 2024,
+   "g_per_kwh": 594.6
+  },
+  "AU": {
+   "name": "Australia",
+   "year": 2025,
+   "g_per_kwh": 525.2
+  },
+  "AT": {
+   "name": "Austria",
+   "year": 2025,
+   "g_per_kwh": 116.9
+  },
+  "AZ": {
+   "name": "Azerbaijan",
+   "year": 2025,
+   "g_per_kwh": 631.9
+  },
+  "BI": {
+   "name": "Burundi",
+   "year": 2024,
+   "g_per_kwh": 183.7
+  },
+  "BE": {
+   "name": "Belgium",
+   "year": 2025,
+   "g_per_kwh": 149.8
+  },
+  "BJ": {
+   "name": "Benin",
+   "year": 2024,
+   "g_per_kwh": 584.2
+  },
+  "BF": {
+   "name": "Burkina Faso",
+   "year": 2024,
+   "g_per_kwh": 562.1
+  },
+  "BD": {
+   "name": "Bangladesh",
+   "year": 2025,
+   "g_per_kwh": 696.1
+  },
+  "BG": {
+   "name": "Bulgaria",
+   "year": 2025,
+   "g_per_kwh": 275.6
+  },
+  "BH": {
+   "name": "Bahrain",
+   "year": 2024,
+   "g_per_kwh": 902.2
+  },
+  "BS": {
+   "name": "Bahamas",
+   "year": 2024,
+   "g_per_kwh": 653.3
+  },
+  "BA": {
+   "name": "Bosnia and Herzegovina",
+   "year": 2025,
+   "g_per_kwh": 570.6
+  },
+  "BY": {
+   "name": "Belarus",
+   "year": 2025,
+   "g_per_kwh": 309.2
+  },
+  "BZ": {
+   "name": "Belize",
+   "year": 2024,
+   "g_per_kwh": 170.2
+  },
+  "BM": {
+   "name": "Bermuda",
+   "year": 2024,
+   "g_per_kwh": 639.3
+  },
+  "BO": {
+   "name": "Bolivia",
+   "year": 2025,
+   "g_per_kwh": 481.3
+  },
+  "BR": {
+   "name": "Brazil",
+   "year": 2025,
+   "g_per_kwh": 110.0
+  },
+  "BB": {
+   "name": "Barbados",
+   "year": 2024,
+   "g_per_kwh": 594.6
+  },
+  "BN": {
+   "name": "Brunei",
+   "year": 2024,
+   "g_per_kwh": 892.1
+  },
+  "BT": {
+   "name": "Bhutan",
+   "year": 2024,
+   "g_per_kwh": 23.6
+  },
+  "BW": {
+   "name": "Botswana",
+   "year": 2024,
+   "g_per_kwh": 851.3
+  },
+  "CF": {
+   "name": "Central African Republic",
+   "year": 2023,
+   "g_per_kwh": 0.0
+  },
+  "CA": {
+   "name": "Canada",
+   "year": 2025,
+   "g_per_kwh": 190.7
+  },
+  "CH": {
+   "name": "Switzerland",
+   "year": 2025,
+   "g_per_kwh": 39.2
+  },
+  "CL": {
+   "name": "Chile",
+   "year": 2025,
+   "g_per_kwh": 289.5
+  },
+  "CN": {
+   "name": "China",
+   "year": 2025,
+   "g_per_kwh": 525.3
+  },
+  "CI": {
+   "name": "Cote d'Ivoire",
+   "year": 2024,
+   "g_per_kwh": 405.0
+  },
+  "CM": {
+   "name": "Cameroon",
+   "year": 2024,
+   "g_per_kwh": 225.9
+  },
+  "CD": {
+   "name": "Democratic Republic of Congo",
+   "year": 2024,
+   "g_per_kwh": 27.6
+  },
+  "CG": {
+   "name": "Congo",
+   "year": 2024,
+   "g_per_kwh": 716.1
+  },
+  "CK": {
+   "name": "Cook Islands",
+   "year": 2024,
+   "g_per_kwh": 250.0
+  },
+  "CO": {
+   "name": "Colombia",
+   "year": 2025,
+   "g_per_kwh": 186.8
+  },
+  "KM": {
+   "name": "Comoros",
+   "year": 2023,
+   "g_per_kwh": 642.9
+  },
+  "CV": {
+   "name": "Cape Verde",
+   "year": 2024,
+   "g_per_kwh": 461.5
+  },
+  "CR": {
+   "name": "Costa Rica",
+   "year": 2025,
+   "g_per_kwh": 24.2
+  },
+  "CU": {
+   "name": "Cuba",
+   "year": 2024,
+   "g_per_kwh": 642.8
+  },
+  "KY": {
+   "name": "Cayman Islands",
+   "year": 2024,
+   "g_per_kwh": 633.8
+  },
+  "CY": {
+   "name": "Cyprus",
+   "year": 2025,
+   "g_per_kwh": 489.0
+  },
+  "CZ": {
+   "name": "Czechia",
+   "year": 2025,
+   "g_per_kwh": 401.5
+  },
+  "DE": {
+   "name": "Germany",
+   "year": 2025,
+   "g_per_kwh": 329.6
+  },
+  "DJ": {
+   "name": "Djibouti",
+   "year": 2024,
+   "g_per_kwh": 450.0
+  },
+  "DM": {
+   "name": "Dominica",
+   "year": 2023,
+   "g_per_kwh": 600.0
+  },
+  "DK": {
+   "name": "Denmark",
+   "year": 2025,
+   "g_per_kwh": 114.4
+  },
+  "DO": {
+   "name": "Dominican Republic",
+   "year": 2025,
+   "g_per_kwh": 537.5
+  },
+  "DZ": {
+   "name": "Algeria",
+   "year": 2024,
+   "g_per_kwh": 632.9
+  },
+  "EC": {
+   "name": "Ecuador",
+   "year": 2025,
+   "g_per_kwh": 159.0
+  },
+  "EG": {
+   "name": "Egypt",
+   "year": 2025,
+   "g_per_kwh": 563.2
+  },
+  "ER": {
+   "name": "Eritrea",
+   "year": 2024,
+   "g_per_kwh": 577.8
+  },
+  "EH": {
+   "name": "Western Sahara",
+   "year": 2009,
+   "g_per_kwh": 666.7
+  },
+  "ES": {
+   "name": "Spain",
+   "year": 2025,
+   "g_per_kwh": 153.6
+  },
+  "EE": {
+   "name": "Estonia",
+   "year": 2025,
+   "g_per_kwh": 319.1
+  },
+  "ET": {
+   "name": "Ethiopia",
+   "year": 2025,
+   "g_per_kwh": 23.1
+  },
+  "FI": {
+   "name": "Finland",
+   "year": 2025,
+   "g_per_kwh": 57.5
+  },
+  "FJ": {
+   "name": "Fiji",
+   "year": 2024,
+   "g_per_kwh": 278.3
+  },
+  "FK": {
+   "name": "Falkland Islands",
+   "year": 2023,
+   "g_per_kwh": 1000.0
+  },
+  "FR": {
+   "name": "France",
+   "year": 2025,
+   "g_per_kwh": 41.4
+  },
+  "FO": {
+   "name": "Faroe Islands",
+   "year": 2023,
+   "g_per_kwh": 346.9
+  },
+  "GA": {
+   "name": "Gabon",
+   "year": 2024,
+   "g_per_kwh": 523.1
+  },
+  "GB": {
+   "name": "United Kingdom",
+   "year": 2025,
+   "g_per_kwh": 217.4
+  },
+  "GE": {
+   "name": "Georgia",
+   "year": 2025,
+   "g_per_kwh": 145.9
+  },
+  "GH": {
+   "name": "Ghana",
+   "year": 2024,
+   "g_per_kwh": 468.9
+  },
+  "GI": {
+   "name": "Gibraltar",
+   "year": 2024,
+   "g_per_kwh": 590.9
+  },
+  "GN": {
+   "name": "Guinea",
+   "year": 2024,
+   "g_per_kwh": 181.1
+  },
+  "GP": {
+   "name": "Guadeloupe",
+   "year": 2023,
+   "g_per_kwh": 497.0
+  },
+  "GM": {
+   "name": "Gambia",
+   "year": 2024,
+   "g_per_kwh": 666.7
+  },
+  "GW": {
+   "name": "Guinea-Bissau",
+   "year": 2024,
+   "g_per_kwh": 625.0
+  },
+  "GQ": {
+   "name": "Equatorial Guinea",
+   "year": 2024,
+   "g_per_kwh": 644.3
+  },
+  "GR": {
+   "name": "Greece",
+   "year": 2025,
+   "g_per_kwh": 315.1
+  },
+  "GD": {
+   "name": "Grenada",
+   "year": 2024,
+   "g_per_kwh": 666.7
+  },
+  "GL": {
+   "name": "Greenland",
+   "year": 2024,
+   "g_per_kwh": 150.0
+  },
+  "GT": {
+   "name": "Guatemala",
+   "year": 2024,
+   "g_per_kwh": 301.5
+  },
+  "GF": {
+   "name": "French Guiana",
+   "year": 2023,
+   "g_per_kwh": 244.9
+  },
+  "GU": {
+   "name": "Guam",
+   "year": 2024,
+   "g_per_kwh": 607.5
+  },
+  "GY": {
+   "name": "Guyana",
+   "year": 2024,
+   "g_per_kwh": 644.9
+  },
+  "HK": {
+   "name": "Hong Kong",
+   "year": 2024,
+   "g_per_kwh": 675.5
+  },
+  "HN": {
+   "name": "Honduras",
+   "year": 2024,
+   "g_per_kwh": 322.1
+  },
+  "HR": {
+   "name": "Croatia",
+   "year": 2025,
+   "g_per_kwh": 158.5
+  },
+  "HT": {
+   "name": "Haiti",
+   "year": 2024,
+   "g_per_kwh": 534.9
+  },
+  "HU": {
+   "name": "Hungary",
+   "year": 2025,
+   "g_per_kwh": 163.0
+  },
+  "ID": {
+   "name": "Indonesia",
+   "year": 2024,
+   "g_per_kwh": 680.2
+  },
+  "IN": {
+   "name": "India",
+   "year": 2025,
+   "g_per_kwh": 670.1
+  },
+  "IE": {
+   "name": "Ireland",
+   "year": 2025,
+   "g_per_kwh": 256.5
+  },
+  "IR": {
+   "name": "Iran",
+   "year": 2025,
+   "g_per_kwh": 659.5
+  },
+  "IQ": {
+   "name": "Iraq",
+   "year": 2024,
+   "g_per_kwh": 683.1
+  },
+  "IS": {
+   "name": "Iceland",
+   "year": 2024,
+   "g_per_kwh": 27.8
+  },
+  "IL": {
+   "name": "Israel",
+   "year": 2025,
+   "g_per_kwh": 492.7
+  },
+  "IT": {
+   "name": "Italy",
+   "year": 2025,
+   "g_per_kwh": 284.8
+  },
+  "JM": {
+   "name": "Jamaica",
+   "year": 2024,
+   "g_per_kwh": 563.0
+  },
+  "JO": {
+   "name": "Jordan",
+   "year": 2024,
+   "g_per_kwh": 529.8
+  },
+  "JP": {
+   "name": "Japan",
+   "year": 2025,
+   "g_per_kwh": 477.3
+  },
+  "KZ": {
+   "name": "Kazakhstan",
+   "year": 2025,
+   "g_per_kwh": 805.3
+  },
+  "KE": {
+   "name": "Kenya",
+   "year": 2025,
+   "g_per_kwh": 95.4
+  },
+  "KG": {
+   "name": "Kyrgyzstan",
+   "year": 2025,
+   "g_per_kwh": 152.7
+  },
+  "KH": {
+   "name": "Cambodia",
+   "year": 2025,
+   "g_per_kwh": 498.9
+  },
+  "KI": {
+   "name": "Kiribati",
+   "year": 2024,
+   "g_per_kwh": 500.0
+  },
+  "KN": {
+   "name": "Saint Kitts and Nevis",
+   "year": 2024,
+   "g_per_kwh": 608.7
+  },
+  "KR": {
+   "name": "South Korea",
+   "year": 2025,
+   "g_per_kwh": 417.1
+  },
+  "KW": {
+   "name": "Kuwait",
+   "year": 2025,
+   "g_per_kwh": 635.3
+  },
+  "LA": {
+   "name": "Laos",
+   "year": 2024,
+   "g_per_kwh": 232.1
+  },
+  "LB": {
+   "name": "Lebanon",
+   "year": 2024,
+   "g_per_kwh": 389.5
+  },
+  "LR": {
+   "name": "Liberia",
+   "year": 2024,
+   "g_per_kwh": 315.8
+  },
+  "LY": {
+   "name": "Libya",
+   "year": 2024,
+   "g_per_kwh": 826.8
+  },
+  "LC": {
+   "name": "Saint Lucia",
+   "year": 2024,
+   "g_per_kwh": 650.0
+  },
+  "LK": {
+   "name": "Sri Lanka",
+   "year": 2025,
+   "g_per_kwh": 329.3
+  },
+  "LS": {
+   "name": "Lesotho",
+   "year": 2022,
+   "g_per_kwh": 20.8
+  },
+  "LT": {
+   "name": "Lithuania",
+   "year": 2025,
+   "g_per_kwh": 138.4
+  },
+  "LU": {
+   "name": "Luxembourg",
+   "year": 2025,
+   "g_per_kwh": 123.4
+  },
+  "LV": {
+   "name": "Latvia",
+   "year": 2025,
+   "g_per_kwh": 138.8
+  },
+  "MO": {
+   "name": "Macao",
+   "year": 2024,
+   "g_per_kwh": 474.4
+  },
+  "MA": {
+   "name": "Morocco",
+   "year": 2025,
+   "g_per_kwh": 596.4
+  },
+  "MD": {
+   "name": "Moldova",
+   "year": 2025,
+   "g_per_kwh": 633.1
+  },
+  "MG": {
+   "name": "Madagascar",
+   "year": 2024,
+   "g_per_kwh": 432.1
+  },
+  "MV": {
+   "name": "Maldives",
+   "year": 2024,
+   "g_per_kwh": 611.8
+  },
+  "MX": {
+   "name": "Mexico",
+   "year": 2025,
+   "g_per_kwh": 474.0
+  },
+  "MK": {
+   "name": "North Macedonia",
+   "year": 2025,
+   "g_per_kwh": 441.4
+  },
+  "ML": {
+   "name": "Mali",
+   "year": 2024,
+   "g_per_kwh": 538.6
+  },
+  "MT": {
+   "name": "Malta",
+   "year": 2025,
+   "g_per_kwh": 484.0
+  },
+  "MM": {
+   "name": "Myanmar",
+   "year": 2024,
+   "g_per_kwh": 503.0
+  },
+  "ME": {
+   "name": "Montenegro",
+   "year": 2025,
+   "g_per_kwh": 264.2
+  },
+  "MN": {
+   "name": "Mongolia",
+   "year": 2025,
+   "g_per_kwh": 816.3
+  },
+  "MZ": {
+   "name": "Mozambique",
+   "year": 2024,
+   "g_per_kwh": 129.4
+  },
+  "MR": {
+   "name": "Mauritania",
+   "year": 2024,
+   "g_per_kwh": 512.1
+  },
+  "MS": {
+   "name": "Montserrat",
+   "year": 2024,
+   "g_per_kwh": 1000.0
+  },
+  "MQ": {
+   "name": "Martinique",
+   "year": 2023,
+   "g_per_kwh": 529.8
+  },
+  "MU": {
+   "name": "Mauritius",
+   "year": 2024,
+   "g_per_kwh": 642.2
+  },
+  "MW": {
+   "name": "Malawi",
+   "year": 2024,
+   "g_per_kwh": 54.6
+  },
+  "MY": {
+   "name": "Malaysia",
+   "year": 2025,
+   "g_per_kwh": 602.0
+  },
+  "NA": {
+   "name": "Namibia",
+   "year": 2024,
+   "g_per_kwh": 48.8
+  },
+  "NC": {
+   "name": "New Caledonia",
+   "year": 2024,
+   "g_per_kwh": 560.9
+  },
+  "NE": {
+   "name": "Niger",
+   "year": 2024,
+   "g_per_kwh": 673.7
+  },
+  "NG": {
+   "name": "Nigeria",
+   "year": 2025,
+   "g_per_kwh": 455.7
+  },
+  "NI": {
+   "name": "Nicaragua",
+   "year": 2024,
+   "g_per_kwh": 300.9
+  },
+  "NL": {
+   "name": "Netherlands",
+   "year": 2025,
+   "g_per_kwh": 253.6
+  },
+  "NO": {
+   "name": "Norway",
+   "year": 2025,
+   "g_per_kwh": 28.1
+  },
+  "NP": {
+   "name": "Nepal",
+   "year": 2024,
+   "g_per_kwh": 24.3
+  },
+  "NR": {
+   "name": "Nauru",
+   "year": 2024,
+   "g_per_kwh": 600.0
+  },
+  "NZ": {
+   "name": "New Zealand",
+   "year": 2025,
+   "g_per_kwh": 92.8
+  },
+  "OM": {
+   "name": "Oman",
+   "year": 2025,
+   "g_per_kwh": 544.5
+  },
+  "WORLD": {
+   "name": "World average",
+   "year": 2025,
+   "g_per_kwh": 458.3
+  },
+  "PK": {
+   "name": "Pakistan",
+   "year": 2025,
+   "g_per_kwh": 346.6
+  },
+  "PA": {
+   "name": "Panama",
+   "year": 2024,
+   "g_per_kwh": 221.2
+  },
+  "PE": {
+   "name": "Peru",
+   "year": 2025,
+   "g_per_kwh": 238.2
+  },
+  "PH": {
+   "name": "Philippines",
+   "year": 2025,
+   "g_per_kwh": 588.3
+  },
+  "PG": {
+   "name": "Papua New Guinea",
+   "year": 2024,
+   "g_per_kwh": 513.7
+  },
+  "PL": {
+   "name": "Poland",
+   "year": 2025,
+   "g_per_kwh": 588.6
+  },
+  "PR": {
+   "name": "Puerto Rico",
+   "year": 2025,
+   "g_per_kwh": 654.7
+  },
+  "KP": {
+   "name": "North Korea",
+   "year": 2024,
+   "g_per_kwh": 340.6
+  },
+  "PT": {
+   "name": "Portugal",
+   "year": 2025,
+   "g_per_kwh": 127.9
+  },
+  "PY": {
+   "name": "Paraguay",
+   "year": 2025,
+   "g_per_kwh": 24.7
+  },
+  "PS": {
+   "name": "Palestine",
+   "year": 2024,
+   "g_per_kwh": 414.1
+  },
+  "PF": {
+   "name": "French Polynesia",
+   "year": 2024,
+   "g_per_kwh": 430.6
+  },
+  "QA": {
+   "name": "Qatar",
+   "year": 2025,
+   "g_per_kwh": 581.5
+  },
+  "RE": {
+   "name": "Reunion",
+   "year": 2023,
+   "g_per_kwh": 394.1
+  },
+  "RO": {
+   "name": "Romania",
+   "year": 2025,
+   "g_per_kwh": 250.8
+  },
+  "RU": {
+   "name": "Russia",
+   "year": 2025,
+   "g_per_kwh": 449.7
+  },
+  "RW": {
+   "name": "Rwanda",
+   "year": 2024,
+   "g_per_kwh": 354.0
+  },
+  "SA": {
+   "name": "Saudi Arabia",
+   "year": 2024,
+   "g_per_kwh": 692.0
+  },
+  "SD": {
+   "name": "Sudan",
+   "year": 2024,
+   "g_per_kwh": 153.7
+  },
+  "SN": {
+   "name": "Senegal",
+   "year": 2024,
+   "g_per_kwh": 540.0
+  },
+  "SG": {
+   "name": "Singapore",
+   "year": 2025,
+   "g_per_kwh": 497.1
+  },
+  "SH": {
+   "name": "Saint Helena",
+   "year": 2023,
+   "g_per_kwh": 1000.0
+  },
+  "SB": {
+   "name": "Solomon Islands",
+   "year": 2024,
+   "g_per_kwh": 636.4
+  },
+  "SL": {
+   "name": "Sierra Leone",
+   "year": 2024,
+   "g_per_kwh": 47.6
+  },
+  "SV": {
+   "name": "El Salvador",
+   "year": 2025,
+   "g_per_kwh": 139.3
+  },
+  "SO": {
+   "name": "Somalia",
+   "year": 2024,
+   "g_per_kwh": 511.6
+  },
+  "PM": {
+   "name": "Saint Pierre and Miquelon",
+   "year": 2023,
+   "g_per_kwh": 600.0
+  },
+  "RS": {
+   "name": "Serbia",
+   "year": 2025,
+   "g_per_kwh": 695.8
+  },
+  "SS": {
+   "name": "South Sudan",
+   "year": 2024,
+   "g_per_kwh": 642.9
+  },
+  "ST": {
+   "name": "Sao Tome and Principe",
+   "year": 2023,
+   "g_per_kwh": 555.6
+  },
+  "SR": {
+   "name": "Suriname",
+   "year": 2024,
+   "g_per_kwh": 321.8
+  },
+  "SK": {
+   "name": "Slovakia",
+   "year": 2025,
+   "g_per_kwh": 94.8
+  },
+  "SI": {
+   "name": "Slovenia",
+   "year": 2025,
+   "g_per_kwh": 183.3
+  },
+  "SE": {
+   "name": "Sweden",
+   "year": 2025,
+   "g_per_kwh": 35.3
+  },
+  "SZ": {
+   "name": "Eswatini",
+   "year": 2024,
+   "g_per_kwh": 131.2
+  },
+  "SC": {
+   "name": "Seychelles",
+   "year": 2024,
+   "g_per_kwh": 555.6
+  },
+  "SY": {
+   "name": "Syria",
+   "year": 2024,
+   "g_per_kwh": 706.2
+  },
+  "TC": {
+   "name": "Turks and Caicos Islands",
+   "year": 2024,
+   "g_per_kwh": 629.6
+  },
+  "TD": {
+   "name": "Chad",
+   "year": 2024,
+   "g_per_kwh": 621.6
+  },
+  "TG": {
+   "name": "Togo",
+   "year": 2024,
+   "g_per_kwh": 422.5
+  },
+  "TH": {
+   "name": "Thailand",
+   "year": 2025,
+   "g_per_kwh": 545.7
+  },
+  "TJ": {
+   "name": "Tajikistan",
+   "year": 2025,
+   "g_per_kwh": 72.6
+  },
+  "TM": {
+   "name": "Turkmenistan",
+   "year": 2024,
+   "g_per_kwh": 1306.3
+  },
+  "TL": {
+   "name": "East Timor",
+   "year": 2024,
+   "g_per_kwh": 666.7
+  },
+  "TO": {
+   "name": "Tonga",
+   "year": 2024,
+   "g_per_kwh": 571.4
+  },
+  "TT": {
+   "name": "Trinidad and Tobago",
+   "year": 2024,
+   "g_per_kwh": 681.7
+  },
+  "TN": {
+   "name": "Tunisia",
+   "year": 2025,
+   "g_per_kwh": 560.3
+  },
+  "TR": {
+   "name": "Turkey",
+   "year": 2025,
+   "g_per_kwh": 474.7
+  },
+  "TW": {
+   "name": "Taiwan",
+   "year": 2025,
+   "g_per_kwh": 633.2
+  },
+  "TZ": {
+   "name": "Tanzania",
+   "year": 2024,
+   "g_per_kwh": 345.0
+  },
+  "UG": {
+   "name": "Uganda",
+   "year": 2024,
+   "g_per_kwh": 58.5
+  },
+  "UA": {
+   "name": "Ukraine",
+   "year": 2022,
+   "g_per_kwh": 250.5
+  },
+  "UY": {
+   "name": "Uruguay",
+   "year": 2025,
+   "g_per_kwh": 80.4
+  },
+  "US": {
+   "name": "United States",
+   "year": 2025,
+   "g_per_kwh": 384.4
+  },
+  "UZ": {
+   "name": "Uzbekistan",
+   "year": 2025,
+   "g_per_kwh": 1000.0
+  },
+  "VC": {
+   "name": "Saint Vincent and the Grenadines",
+   "year": 2024,
+   "g_per_kwh": 600.0
+  },
+  "VE": {
+   "name": "Venezuela",
+   "year": 2024,
+   "g_per_kwh": 85.9
+  },
+  "VG": {
+   "name": "British Virgin Islands",
+   "year": 2023,
+   "g_per_kwh": 647.1
+  },
+  "VI": {
+   "name": "United States Virgin Islands",
+   "year": 2023,
+   "g_per_kwh": 632.4
+  },
+  "VN": {
+   "name": "Vietnam",
+   "year": 2025,
+   "g_per_kwh": 460.7
+  },
+  "VU": {
+   "name": "Vanuatu",
+   "year": 2023,
+   "g_per_kwh": 500.0
+  },
+  "WS": {
+   "name": "Samoa",
+   "year": 2024,
+   "g_per_kwh": 375.0
+  },
+  "YE": {
+   "name": "Yemen",
+   "year": 2024,
+   "g_per_kwh": 592.4
+  },
+  "ZA": {
+   "name": "South Africa",
+   "year": 2025,
+   "g_per_kwh": 699.3
+  },
+  "ZM": {
+   "name": "Zambia",
+   "year": 2024,
+   "g_per_kwh": 119.7
+  },
+  "ZW": {
+   "name": "Zimbabwe",
+   "year": 2024,
+   "g_per_kwh": 384.0
+  }
+ }
+}

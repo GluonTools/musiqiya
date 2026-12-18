@@ -1,0 +1,341 @@
+"""The phone app's logic, kept apart from Flet so it can be tested on any machine.
+
+The phone shares the desktop's library code: the same music folder layout,
+stars and tags in the files, `.m3u8` playlists, and listening logs in
+`.musiqiya/` that a sync tool carries between devices (see devicelog).
+"""
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from .. import browse, carbon, devicelog, savings
+from ..browse import FOLDER_SORTS, TRACK_SORTS, FolderEntry, FolderTree
+from ..library import ALL, ON_DEVICE, Library, Track
+from ..listening import ListenClock, counts_as_play
+from ..settings import Settings
+
+ANDROID_STORAGE = Path("/storage/emulated/0")
+RESTART_AFTER_S = 3.0      # "previous" restarts the track when this much of it was played
+
+
+def on_android(env=os.environ) -> bool:
+    return sys.platform == "android" or hasattr(sys, "getandroidapilevel") or "ANDROID_ROOT" in env
+
+
+def setup_storage(env=os.environ) -> None:
+    """On the phone, keep settings, database and cache in the app's private storage
+    (Flet passes its folders in FLET_APP_STORAGE_DATA and FLET_APP_STORAGE_TEMP)."""
+    data = env.get("FLET_APP_STORAGE_DATA")
+    if data:
+        env.setdefault("XDG_CONFIG_HOME", str(Path(data) / "config"))
+        env.setdefault("XDG_DATA_HOME", str(Path(data) / "data"))
+    temp = env.get("FLET_APP_STORAGE_TEMP") or data
+    if temp:
+        env.setdefault("XDG_CACHE_HOME", str(Path(temp) / "cache"))
+
+
+def load_settings(env=os.environ) -> Settings:
+    settings = Settings.load()
+    if on_android(env):
+        stored = Path(settings.music_folder)
+        if not str(stored).startswith(str(ANDROID_STORAGE)):
+            # the first start: the phone's shared Music folder, where a sync tool can reach it
+            settings.music_folder = str(ANDROID_STORAGE / "Music" / "Musiqiya")
+        # music copied anywhere in the phone's Music folder counts, not only in Musiqiya/
+        shared_music = str(ANDROID_STORAGE / "Music")
+        if shared_music not in settings.extra_folders:
+            settings.extra_folders.append(shared_music)
+        if not settings.device_name:
+            settings.device_name = "phone"
+    return settings
+
+
+@dataclass
+class ScanReport:
+    folders: list[tuple[Path, bool]]   # each folder looked in, and whether it could be read
+    files: int                         # audio files found
+    writable: bool                     # whether this phone's plays can be written for the others
+    error: str = ""
+
+
+def android_version() -> str:
+    level = getattr(sys, "getandroidapilevel", lambda: None)()
+    return f"API level {level}" if level else "not Android"
+
+
+def look_into(folder: Path, limit: int = 8) -> list[str]:
+    """What listing `folder` gives this app: Android only shows an app the files it may see."""
+    from ..library import is_audio
+    lines = [f"{folder}:"]
+    try:
+        entries = sorted(os.listdir(folder))
+    except OSError as e:
+        return lines + [f"  cannot list it: {e.strerror or e}"]
+    audio = [n for n in entries if is_audio(Path(n))]
+    folders = [n for n in entries if (folder / n).is_dir()]
+    lines.append(f"  {len(entries)} entries: {len(audio)} music files, {len(folders)} folders")
+    for name in entries[:limit]:
+        lines.append(f"  {name}{'/' if name in folders else ''}")
+    if len(entries) > limit:
+        lines.append(f"  … and {len(entries) - limit} more")
+    return lines
+
+
+@dataclass
+class ListenView:
+    """What the Listen screen shows."""
+    crumbs: list[tuple[str, Path | None]]   # the path bar (folders view)
+    folders: list[FolderEntry]
+    tracks: list[Track]
+    contexts: dict[str, str]                # track id -> its folder, when filtering below a folder
+    filtering: bool
+
+
+@dataclass
+class Stats:
+    plays: int
+    seconds: float
+    measured: float
+    by_device: list[tuple[str, int, float]]   # (name, plays, seconds), this device first
+    downloaded: int
+    savings: dict[str, savings.Savings]
+    grid: carbon.GridIntensity
+
+
+class Phone:
+    def __init__(self, settings: Settings, library: Library):
+        self.settings = settings
+        self.library = library
+        self.library.attach_log(settings.device_log())
+        self.queue: list[Track] = []
+        self.index = -1
+        self.tree = FolderTree([], [])
+        self.which = ON_DEVICE             # Tracks view: on this phone, or all
+        self.selected_tags: list[str] = []
+        self.position = 0.0
+        self.clock = ListenClock()
+
+    # ----- the library -----
+
+    @property
+    def music_folder(self) -> Path:
+        return Path(self.settings.music_folder)
+
+    def folder_readable(self) -> bool:
+        return self.music_folder.is_dir() and os.access(self.music_folder, os.R_OK | os.X_OK)
+
+    def folder_ready(self) -> bool:
+        """Readable and writable: the phone's own plays can be shared."""
+        return self.folder_readable() and os.access(self.music_folder, os.W_OK)
+
+    def diagnose(self) -> list[str]:
+        lines = [f"Android: {android_version()}"]
+        for folder in self.settings.music_folders():
+            lines += look_into(folder)
+        if self.music_folder.parent not in self.settings.music_folders():
+            lines += look_into(self.music_folder)
+        report = getattr(self, "last_report", None)
+        if report is not None:
+            lines.append(f"Last scan: {report.files} music files" + (f", error: {report.error}" if report.error else ""))
+        return lines
+
+    def rescan(self) -> ScanReport:
+        """Pick up music copied or synced to the phone, and the other devices' plays."""
+        from ..library import iter_audio_files
+        folders = self.settings.music_folders()
+        report = ScanReport([(f, f.is_dir() and os.access(f, os.R_OK | os.X_OK)) for f in folders],
+                            0, self.folder_ready())
+        try:
+            self.library.scan(folders)
+            self.library.import_logs()
+            report.files = sum(1 for _ in iter_audio_files(folders))
+        except Exception as e:   # shown to the user rather than lost
+            report.error = f"{type(e).__name__}: {e}"
+        self.last_report = report
+        return report
+
+    def tracks(self, which: str = ALL, text: str = "") -> list[Track]:
+        return self.library.tracks(which, text)
+
+    def set_music_folder(self, folder: str) -> None:
+        self.settings.music_folder = str(Path(folder).expanduser())
+        self.settings.save()
+        self.library.attach_log(self.settings.device_log())
+
+    def set_device_name(self, name: str) -> str:
+        name = devicelog.safe_name(name)
+        if self.library.log is not None:
+            self.library.log.rename(name)
+        self.settings.device_name = name
+        self.settings.save()
+        self.library.import_logs()
+        return name
+
+    # ----- browsing -----
+
+    @property
+    def view(self) -> str:
+        return self.settings.listen_view if self.settings.listen_view in ("folders", "tracks") else "folders"
+
+    def set_view(self, view: str) -> None:
+        self.settings.listen_view = view
+        self.settings.save()
+
+    @property
+    def sort(self) -> str:
+        folders = self.view == "folders"
+        sort = self.settings.folder_sort if folders else self.settings.track_sort
+        allowed = FOLDER_SORTS if folders else TRACK_SORTS
+        return sort if sort in allowed else allowed[0]
+
+    def set_sort(self, sort: str, reverse: bool | None = None) -> None:
+        if self.view == "folders":
+            self.settings.folder_sort = sort
+        else:
+            self.settings.track_sort = sort
+        if reverse is not None:
+            self.settings.sort_reversed = reverse
+        self.settings.save()
+
+    @property
+    def folder(self) -> Path | None:
+        """The folder being browsed (None: above several music folders)."""
+        stored = Path(self.settings.listen_folder) if self.settings.listen_folder else None
+        return self.tree.valid(stored)
+
+    def open_folder(self, folder: Path | None) -> None:
+        self.settings.listen_folder = str(folder) if folder else ""
+        self.settings.save()
+
+    def can_go_up(self) -> bool:
+        return self.view == "folders" and len(self.tree.crumbs(self.folder)) > 1
+
+    def go_up(self) -> bool:
+        if not self.can_go_up():
+            return False
+        self.open_folder(self.tree.crumbs(self.folder)[-2][1])
+        return True
+
+    def toggle_tag(self, tag: str, on: bool) -> None:
+        self.selected_tags = [t for t in self.selected_tags if t.casefold() != tag.casefold()]
+        if on:
+            self.selected_tags.append(tag)
+
+    def set_tag_mode(self, mode: str) -> None:
+        self.settings.tag_mode = mode
+        self.settings.save()
+
+    def available_tags(self) -> tuple[list[str], list[str]]:
+        return self.tree.available_tags(self.library.tracks(ALL))
+
+    def listen(self, text: str = "") -> ListenView:
+        """The Listen screen's contents for the current view, folder, sort, text and tags."""
+        self.tree = FolderTree(self.settings.music_folders(), self.library.tracks(ON_DEVICE))
+        text = text.strip().lower()
+        reverse, mode = self.settings.sort_reversed, self.settings.tag_mode
+        filtering = bool(text or self.selected_tags)
+        match = lambda t: not text or text in f"{t.title} {t.artist} {t.album} {t.tags}".lower()  # noqa: E731
+        if self.view == "tracks":
+            tracks = self.tree.filter(self.library.tracks(self.which, text), self.selected_tags, mode)
+            return ListenView([], [], browse.sort_tracks(tracks, self.sort, reverse), {}, filtering)
+        folder = self.folder
+        crumbs = self.tree.crumbs(folder)
+        if not filtering:
+            listing = self.tree.listing(folder, self.sort, reverse)
+            return ListenView(crumbs, listing.folders, listing.tracks, {}, False)
+        tracks = self.tree.filter([t for t in self.tree.below(folder, self.sort, reverse) if match(t)],
+                                  self.selected_tags, mode)
+        contexts = {}
+        for track in tracks:
+            parent = Path(track.path).parent
+            root = folder or self.tree.root_of(parent)
+            if root is not None and parent != root:
+                contexts[track.id] = str(parent.relative_to(root))
+        return ListenView(crumbs, [], tracks, contexts, True)
+
+    def everything(self, shown: ListenView) -> list[Track]:
+        """What Play All plays: the folder and everything below it, or the list shown."""
+        if self.view == "folders" and not shown.filtering:
+            return self.tree.below(self.folder, self.sort, self.settings.sort_reversed)
+        return [t for t in shown.tracks if t.on_device]
+
+    def below(self, folder: Path) -> list[Track]:
+        return self.tree.below(folder, self.sort, self.settings.sort_reversed)
+
+    def start_many(self, tracks: list[Track], shuffle: bool = False) -> Track | None:
+        """Play these tracks from the first (or in a random order)."""
+        tracks = [t for t in tracks if t.on_device]
+        if not tracks:
+            return None
+        tracks = browse.shuffled(tracks) if shuffle else tracks
+        return self.start(tracks, tracks[0])
+
+    # ----- playing -----
+
+    @property
+    def current(self) -> Track | None:
+        return self.queue[self.index] if 0 <= self.index < len(self.queue) else None
+
+    def start(self, tracks: list[Track], track: Track) -> Track | None:
+        """Play `track`; the tracks after it in `tracks` (those on the phone) follow."""
+        self.finish()
+        self.queue = [t for t in tracks if t.on_device]
+        ids = [t.id for t in self.queue]
+        self.index = ids.index(track.id) if track.id in ids else -1
+        return self._load()
+
+    def report(self, position: float, playing: bool) -> None:
+        """The player's position (seconds) and state, as it reports them."""
+        self.position = position
+        self.clock.tick(position, playing)
+
+    def finish(self) -> tuple[float, bool] | None:
+        """Record what was heard of the current track: (seconds, counted as a play)."""
+        heard = self.clock.reset()
+        track = self.current
+        if track is None or heard <= 0:
+            return None
+        counted = counts_as_play(heard, track.duration)
+        self.library.record_listen(track.id, heard, counted)
+        return heard, counted
+
+    def next(self) -> Track | None:
+        self.finish()
+        self.index += 1
+        if self.index >= len(self.queue):
+            self.queue, self.index = [], -1
+            return None
+        return self._load()
+
+    def previous(self) -> Track | None:
+        self.finish()
+        if self.position <= RESTART_AFTER_S and self.index > 0:
+            self.index -= 1
+        return self._load()
+
+    def stop(self) -> None:
+        self.finish()
+        self.queue, self.index = [], -1
+
+    def _load(self) -> Track | None:
+        self.position = 0.0
+        self.clock.reset()
+        self.clock.tick(0.0, True)
+        return self.current
+
+    # ----- statistics -----
+
+    def stats(self) -> Stats:
+        lib = self.library
+        totals = lib.listen_totals()
+        by_device = [(self.settings.device if device is None else device, plays, seconds)
+                     for device, seconds, plays in lib.device_totals()]
+        grid = carbon.grid_intensity(self.settings.country)
+        return Stats(plays=int(totals["plays"]), seconds=totals["measured"] + totals["estimated"],
+                     measured=totals["measured"], by_device=by_device, downloaded=lib.downloaded_bytes(),
+                     savings=savings.compare(lib.play_history(), lib.downloaded_bytes(),
+                                             self.settings.kwh_per_gb, grid.g_per_kwh),
+                     grid=grid)

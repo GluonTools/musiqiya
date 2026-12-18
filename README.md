@@ -1,0 +1,165 @@
+<img src="icon.svg" alt="" width="64" align="right">
+
+# Musiqiya
+
+Find music on YouTube, download the sound only, and listen to it from your own
+files. Musiqiya keeps track of what you listen to most, keeps stars, tags and
+playlists inside the music files themselves, and shows how much data (and,
+roughly, electricity and CO₂) listening locally saved compared to streaming.
+
+## Install
+
+    automatall install musiqiya
+
+It needs GTK 4, libadwaita and ffmpeg, plus a C compiler and the
+GObject-introspection and Cairo headers to build PyGObject; the manager checks
+them and offers the install command. yt-dlp and the JavaScript runtime it
+needs for YouTube (Deno) come with the app. Start it from the app menu, or
+with `musiqiya`.
+
+### Without the manager
+
+Musiqiya can be installed on its own, straight from this repository, with
+[uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+    uv tool install --managed-python "git+https://github.com/agussomacal/Automatall.git#subdirectory=apps/musiqiya"
+    musiqiya --add-to-menu
+
+The second line adds it, with its icon, to the app menu
+(`musiqiya --remove-from-menu` takes it out). Install the system packages
+yourself first; on Debian or Ubuntu:
+
+    sudo apt install gir1.2-gtk-4.0 gir1.2-adw-1 ffmpeg \
+        build-essential pkg-config libgirepository-2.0-dev libcairo2-dev
+
+### On the phone
+
+An Android version plays the music synced to the phone and shares its
+statistics with the computers: see [mobile/README.md](mobile/README.md).
+
+## How to use
+
+The window has three tabs.
+
+**Download**: find music and get it.
+
+1. Type a song, artist or album, pick what you are looking for (Anything,
+   Song, Artist, Album) and press **Search**. You can also paste a YouTube
+   link: a video opens the download dialog straight away; a playlist or album
+   lists its tracks, all selected.
+2. Select tracks: click one, **Ctrl+click** to add or remove, **Shift+click**
+   for a range, **Ctrl+A** for all. With the keyboard, Ctrl+arrows move
+   without changing the selection and Ctrl+Space toggles.
+3. Press **Download…** in the bar at the bottom (or right-click the
+   selection). Choose the folder (the last one used is the default) and the
+   format, then **Download**. Two downloads run at a time; the rest wait.
+   **Save for Later** remembers tracks without downloading them.
+
+**Listen**: the music you have, in two views.
+
+- **Folders**: your music folder as in a file manager. Double-click a folder
+  (or press ›) to open it; the path bar above goes back up, and so do
+  Alt+← and Backspace. ▶ on a folder plays everything in it and below.
+  Folders come first, then songs, in name order ("2 …" before "10 …", so
+  albums play in order); the sort button can put the most played first.
+- **Tracks**: every track in one list, **On device**, **Online** (saved, not
+  downloaded) or **All**, sorted by plays, title, artist, date added, last
+  played or length (and reversed).
+- The filter box matches titles, artists, albums and tags; in Folders it
+  shows the matching songs below the current folder, each with its folder.
+- **Tags** shows only the songs with the tags you pick: all of them, or any.
+  A song has its own tags (⋯ → Stars, Tags) and the ones it inherits from
+  the folders above it: tags you give a folder (right-click it → **Folder
+  Tags…**), and the folders' names themselves (listed apart, under "Folder
+  names"). A folder's tags are kept in a hidden `.musiqiya-folder` file
+  inside it, so they travel with it; moving a song elsewhere gives it that
+  folder's tags instead. The song's ⋯ shows what it inherits.
+- **Play All** and **Shuffle** play everything shown. Double-clicking a song
+  (or its ▶) plays it in Musiqiya's own player, at the bottom of the window
+  (play/pause, previous, next, seek, volume); the songs after it follow.
+  Select several (a selected folder counts as all its songs) and press
+  **Play** to play just those. A track that is not downloaded yet offers to
+  download it instead.
+- Right-click for **Open in Music App**, **Add to Playlist**, **Show in
+  Folder** and **Stars, Tags, Move…**; the ⋯ button opens the same details:
+  stars, tags, playlists, and moving the file to another folder.
+
+**Playlists**: create, rename, reorder (up and down buttons), play in
+Musiqiya or send to your music app, or delete (to the trash; the music stays).
+
+In the menu: **Preferences** (music folder, download folder, audio format,
+whether tracks play in Musiqiya or in your music app),
+**Storage** (space used in total, by folder and by file, most listened first,
+each with a button to open it in the file manager), **Listening and Savings**,
+and **Rescan Music Folders**.
+
+## Where things are kept
+
+- Music: `~/Music/Musiqiya` by default (Preferences → Music folder); every
+  folder you download or move music to is scanned too.
+- Stars and tags: inside the audio files (FMPS_RATING, and POPM in MP3s, which
+  most players read; tags in the Grouping field), so they travel with the
+  files to other folders, machines and players. WebM and WAV files cannot hold
+  them: Musiqiya keeps those in its library only.
+- Playlists: `.m3u8` files in `Playlists/` inside the music folder, with paths
+  relative to the playlist, so they keep working when synced to another
+  machine. Playlists made by other apps in your music folders are listed too.
+- Library (plays, what is saved for later): `~/.local/share/automatall/musiqiya/library.sqlite3`.
+- Settings: `~/.config/automatall/musiqiya/settings.json`; thumbnails and
+  grid figures: `~/.cache/automatall/musiqiya/`.
+
+Files you move or rename in the file manager are recognised when you come
+back to Musiqiya (by the YouTube address yt-dlp stores in each download, or
+else by file name): they keep their plays, stars and tags, and playlists are
+updated.
+
+## Statistics on several devices
+
+Each device writes what it listens to (and downloads) to a file of its own,
+`.musiqiya/<device>.jsonl` inside the music folder, and reads the other
+devices' files. Keep the music folder in step between your devices with any
+sync tool (Syncthing, Sync Master, a USB stick) and plays, listening time and
+savings add up across all of them; Preferences → Savings shows them by
+device. A track listened to elsewhere but not synced here yet shows as
+Online. The device's name (by default the computer's name) is in
+Preferences → General → Listening.
+
+Each file has a single writer and only grows, so syncing never conflicts.
+Plays from before this existed are written to this device's file the first
+time.
+
+## Savings
+
+Musiqiya's player measures listening time: only the seconds actually heard
+count (pauses and skipping ahead with the seek bar do not). A track counts as
+a play, for "most played", once you have heard half of it or four minutes,
+whichever comes first, as Last.fm does. A track opened in another app cannot
+be measured, so it counts as one full listen; Preferences → Savings shows
+both figures apart. The badge in the header compares the listening time with
+streaming the same music, two ways:
+
+- audio only (YouTube Music, Spotify…), about 128 kbit/s;
+- YouTube videos at 480p, about 1.1 Mbit/s.
+
+Downloads are subtracted, so a track never played saved nothing. Electricity
+is data × energy per GB (default 0.02 kWh/GB; published estimates range from
+about 0.005 to 0.06, and you can change it), and CO₂ is electricity × the
+carbon intensity of the electricity where you are, from
+[Our World in Data](https://ourworldindata.org/grapher/carbon-intensity-electricity)
+(refreshed monthly when online). The country comes from your time zone (with
+GNOME's Automatic Time Zone on, that follows your location), or you can choose
+it. The data figure is solid; electricity and CO₂ are orders of magnitude.
+
+## Good to know
+
+- Playing in Musiqiya stops when its window closes.
+- Music played in another app without going through Musiqiya is not counted.
+- Without ffmpeg, downloads keep YouTube's audio stream as it is (no MP3, no
+  cover art).
+- Only YouTube is supported.
+
+## Develop
+
+    uv run --project apps/musiqiya musiqiya          # run from a checkout
+    uv run run_tests.py musiqiya                     # its tests, headless (a fake YouTube: no network)
+    uv run --project apps/musiqiya python apps/musiqiya/tools/update_carbon_data.py   # refresh the bundled grid figures
