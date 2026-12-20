@@ -49,7 +49,11 @@ found.
   only songs with some tags, including the ones inherited from folders (see
   the computer's README).
 - Listening is measured as on the computer: only what you hear counts, and a
-  track counts as a play after half of it or four minutes.
+  track counts as a play after half of it or four minutes. A song stopped or
+  paused midway counts for what was heard, even if Android closes the app
+  meanwhile (it is recorded the next time the app starts).
+- Settings → **What Musiqiya sees** ends with the player's latest events; if a
+  folder stops playing after one song, they say why.
 - **Statistics**: plays and listening time, per device too, and the data,
   electricity and CO₂ saved by not streaming.
 - **Settings**: the music folder and this device's name (`phone` by default;

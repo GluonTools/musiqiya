@@ -5,6 +5,7 @@ the SQLite library is only ever used from that one thread.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import flet as ft
@@ -16,6 +17,9 @@ from ..library import ALL, ON_DEVICE, Library, Track, format_duration
 from .phone import ListenView, Phone, load_settings, on_android, setup_storage
 
 FILTERS = {ON_DEVICE: "On this phone", ALL: "All"}
+POLL_S = 1.0           # how often the player is asked where it is
+LOAD_WAIT_S = 5.0      # how long a new track may take to load before playing it anyway
+CALL_WAIT_S = 4.0      # how long a call to the player may take
 
 
 class PhoneApp:
@@ -27,11 +31,19 @@ class PhoneApp:
         self.playing = False
         self.duration = 0.0
         self.permissions = None
+        self.load_token = 0            # which track was loaded last: events for an earlier one are ignored
+        self.ended_token = -1          # the load whose track already moved on to the next
+        self.loaded = asyncio.Event()
+        self.polled = None             # the last position the player gave when asked, if it answers
+        self.starting = False          # a track is being loaded: what the player says is about the last one
+        self.loaded_at = 0.0
+        self.watcher = None
         self.audio = fta.Audio(
             release_mode=fta.ReleaseMode.STOP,
             on_position_change=self._on_position,
             on_state_change=self._on_state,
             on_duration_change=self._on_duration,
+            on_loaded=self._on_loaded,
         )
         self._build()
 
@@ -165,6 +177,7 @@ class PhoneApp:
     # ----- start -----
 
     async def start(self) -> None:
+        self.watcher = asyncio.create_task(self._watch())
         self._check_access()
         if not self.phone.folder_ready() and on_android():
             await self._ask_access()      # asks once; the Settings tab keeps the button
@@ -459,10 +472,15 @@ class PhoneApp:
         await self._load(self.phone.start(self.shown.tracks, track))
 
     async def _load(self, track: Track | None) -> None:
+        self.load_token += 1
+        token = self.load_token
+        self.polled = None
+        self.playing = False
         if track is None:
-            await self.audio.pause()
+            self.phone.trace("stopped")
+            await self._call(self.audio.pause(), "pause")
             self.player.visible = False
-            self.playing = False
+            self.starting = False
             await self._refresh_list()
             return
         self.duration = float(track.duration or 0)
@@ -472,19 +490,104 @@ class PhoneApp:
         self.total.value = format_duration(self.duration) or "0:00"
         self.elapsed.value = "0:00"
         self.player.visible = True
-        self.audio.src = str(Path(track.path))
-        self.audio.update()
-        await self.audio.play()
-        self.playing = True
         self.play_button.icon = ft.Icons.PAUSE
         await self._refresh_list()
+        src = str(Path(track.path))
+        self.phone.trace(f"loading {track.title}")
+        self.starting = True
+        try:
+            await self._start_playing(token, track, src)
+        finally:
+            if token == self.load_token:
+                self.starting = False
+                self.loaded_at = asyncio.get_running_loop().time()
 
-    async def _on_position(self, e: fta.AudioPositionChangeEvent) -> None:
-        position = e.position / 1000
-        self.phone.report(position, self.playing)
+    async def _start_playing(self, token: int, track: Track, src: str) -> None:
+        if src != self.audio.src:
+            self.loaded.clear()
+            self.audio.src = src
+            self.audio.update()
+            try:      # playing before the new file is ready could start the previous one again
+                await asyncio.wait_for(self.loaded.wait(), LOAD_WAIT_S)
+            except TimeoutError:
+                self.phone.trace(f"not loaded after {LOAD_WAIT_S:.0f} s, playing anyway")
+            if token != self.load_token:
+                return
+        if await self._call(self.audio.play(), "play"):
+            self.playing = True
+        elif token == self.load_token:
+            self._tell(f"Could not play {track.title}")
+
+    async def _call(self, call, name: str):
+        """Call the player; a call that fails or hangs is noted in the trace, not raised."""
+        try:
+            result = await asyncio.wait_for(call, CALL_WAIT_S)
+            return True if result is None else result
+        except Exception as error:
+            self.phone.trace(f"{name} failed: {type(error).__name__} {error}".strip())
+            return None
+
+    async def _on_loaded(self, e=None) -> None:
+        self.loaded.set()
+
+    def _show_position(self, position: float) -> None:
         self.elapsed.value = format_duration(position) or "0:00"
         self.seek.value = min(position, self.seek.max)
         self.player.update()
+
+    async def _on_position(self, e: fta.AudioPositionChangeEvent) -> None:
+        if self.starting:
+            return
+        position = e.position / 1000
+        if self.polled is None:          # the player does not answer when asked: use what it says itself
+            self.phone.report(position, self.playing)
+        self._show_position(position)
+
+    async def _watch(self) -> None:
+        """Asks the player where it is every second while a track is loaded.
+
+        This measures what was heard even if the player's own reports stop
+        (Android may hold them back), and moves on to the next track when one
+        ends even if the player never says so.
+        """
+        ticks = 0
+        while True:
+            await asyncio.sleep(POLL_S)
+            ticks += 1
+            try:
+                if self.phone.current is not None and not self.starting:
+                    await self._poll()
+                if self.tab == 1 and ticks % 5 == 0:
+                    self._fill_stats()
+                    self.page.update()
+            except Exception as error:     # the watch must go on
+                self.phone.trace(f"watch: {type(error).__name__} {error}")
+
+    async def _poll(self) -> None:
+        token = self.load_token
+        answer = await self._call(self.audio.get_current_position(), "position")
+        if token != self.load_token or self.starting:
+            return
+        if not isinstance(answer, ft.Duration):     # no position: done with the track, or no answer
+            if self.polled is not None and self.phone.ended(self.polled, 0.0, self.duration):
+                self.phone.trace("the track ended (the player has no position any more)")
+                await self._track_ended(token)
+            return
+        position = answer.in_milliseconds / 1000
+        before, self.polled = self.polled, position
+        self.phone.report(position, self.playing)
+        self._show_position(position)
+        if before is not None and self.phone.ended(before, position, self.duration):
+            self.phone.trace("the track ended (seen by asking the player)")
+            await self._track_ended(token)
+
+    async def _track_ended(self, token: int) -> None:
+        if token != self.load_token or token == self.ended_token:
+            return              # already moved on
+        self.ended_token = token
+        if self.duration:
+            self.phone.report(self.duration, True)   # the last second before the end
+        await self._load(self.phone.next())
 
     async def _on_duration(self, e: fta.AudioDurationChangeEvent) -> None:
         seconds = e.duration.in_milliseconds / 1000 if hasattr(e.duration, "in_milliseconds") else 0
@@ -495,10 +598,12 @@ class PhoneApp:
             self.player.update()
 
     async def _on_state(self, e: fta.AudioStateChangeEvent) -> None:
+        self.phone.trace(f"player: {getattr(e.state, 'value', e.state)}")
         if e.state == fta.AudioState.COMPLETED:
-            if self.duration:
-                self.phone.report(self.duration, True)   # the last second before the end
-            await self._load(self.phone.next())
+            since = asyncio.get_running_loop().time() - self.loaded_at
+            if self.starting or since < 2.0:
+                return          # late news about the track before: this one only just started
+            await self._track_ended(self.load_token)
             return
         playing = e.state == fta.AudioState.PLAYING
         if playing != self.playing:
@@ -509,12 +614,18 @@ class PhoneApp:
 
     async def _toggle(self, e=None) -> None:
         if self.playing:
-            await self.audio.pause()
+            await self._call(self.audio.pause(), "pause")
+            self.playing = False                          # even if the player does not say so
+            self.phone.report(self.phone.position, False)  # saves what was heard
+            self.play_button.icon = ft.Icons.PLAY_ARROW
+            self.player.update()
         else:
-            await self.audio.resume()
+            await self._call(self.audio.resume(), "resume")
 
     async def _seek(self, seconds: float) -> None:
-        await self.audio.seek(ft.Duration(milliseconds=int(seconds * 1000)))
+        self.phone.seeked(seconds)
+        self.polled = None if self.polled is None else seconds
+        await self._call(self.audio.seek(ft.Duration(milliseconds=int(seconds * 1000))), "seek")
 
     async def _on_seek(self, e) -> None:
         await self._seek(float(e.control.value))
@@ -534,6 +645,8 @@ class PhoneApp:
             await self._back_from_settings()     # back from a file manager, a sync, or Android's settings
         elif e.state == ft.AppLifecycleState.DETACH:
             self.phone.stop()                    # the app is closing: keep what was heard
+        elif e.state in (ft.AppLifecycleState.PAUSE, ft.AppLifecycleState.HIDE, ft.AppLifecycleState.INACTIVE):
+            self.phone.save_pending()            # Android may close the app from here without a word
 
     # ----- Statistics -----
 

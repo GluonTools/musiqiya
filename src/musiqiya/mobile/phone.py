@@ -6,8 +6,11 @@ stars and tags in the files, `.m3u8` playlists, and listening logs in
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
+import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +22,11 @@ from ..settings import Settings
 
 ANDROID_STORAGE = Path("/storage/emulated/0")
 RESTART_AFTER_S = 3.0      # "previous" restarts the track when this much of it was played
+SAVE_EVERY_S = 10.0        # what was heard so far is saved this often, in case the app is closed
+END_SLACK_S = 1.5          # a track stopped this close to its end has ended
+PENDING_FILE = "listening-now.json"
+TRACE_FILE = "player-trace.txt"
+TRACE_LINES = 60
 
 
 def on_android(env=os.environ) -> bool:
@@ -117,6 +125,12 @@ class Phone:
         self.selected_tags: list[str] = []
         self.position = 0.0
         self.clock = ListenClock()
+        self._saved = 0.0                  # heard seconds already in the pending file
+        data = library.db_path.parent
+        self.pending_path = data / PENDING_FILE
+        self.trace_path = data / TRACE_FILE
+        self.trace_lines: deque[str] = deque(self._read_trace(), maxlen=TRACE_LINES)
+        self.record_pending()
 
     # ----- the library -----
 
@@ -140,6 +154,8 @@ class Phone:
         report = getattr(self, "last_report", None)
         if report is not None:
             lines.append(f"Last scan: {report.files} music files" + (f", error: {report.error}" if report.error else ""))
+        if self.trace_lines:
+            lines += ["", "Player, latest last:"] + list(self.trace_lines)[-25:]
         return lines
 
     def rescan(self) -> ScanReport:
@@ -288,19 +304,97 @@ class Phone:
         return self._load()
 
     def report(self, position: float, playing: bool) -> None:
-        """The player's position (seconds) and state, as it reports them."""
+        """The player's position (seconds) and state, as it reports them.
+
+        What was heard is saved every few seconds and when playing stops, so
+        that it still counts if Android closes the app before the track ends.
+        """
         self.position = position
         self.clock.tick(position, playing)
+        if self.clock.heard - self._saved >= SAVE_EVERY_S or (not playing and self.clock.heard > self._saved):
+            self.save_pending()
+
+    def seeked(self, position: float) -> None:
+        """The user moved to `position`: the jump itself was not heard."""
+        self.position = position
+        self.clock.jump(position)
+
+    @property
+    def heard_now(self) -> float:
+        """Seconds heard of the current track, not recorded yet."""
+        return self.clock.heard if self.current is not None else 0.0
+
+    def ended(self, before: float, now: float, duration: float) -> bool:
+        """Whether two successive positions show the track reached its end.
+
+        It either stays at the end, or the player went back to the start on
+        its own once done (the "completed" event may never arrive).
+        """
+        if duration <= 0 or before < duration - END_SLACK_S:
+            return False
+        return before <= now <= before + 0.1 or now < 1.0
 
     def finish(self) -> tuple[float, bool] | None:
         """Record what was heard of the current track: (seconds, counted as a play)."""
         heard = self.clock.reset()
+        self._drop_pending()
         track = self.current
         if track is None or heard <= 0:
             return None
         counted = counts_as_play(heard, track.duration)
         self.library.record_listen(track.id, heard, counted)
+        self.trace(f"recorded {heard:.0f} s of {track.title}" + (" (a play)" if counted else ""))
         return heard, counted
+
+    # ----- what was heard before the app was closed -----
+
+    def save_pending(self) -> None:
+        track = self.current
+        if track is None or self.clock.heard <= 0:
+            return
+        self._saved = self.clock.heard
+        try:
+            tmp = self.pending_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"track": track.id, "seconds": self._saved, "at": time.time()}))
+            os.replace(tmp, self.pending_path)
+        except OSError:
+            pass
+
+    def _drop_pending(self) -> None:
+        self._saved = 0.0
+        self.pending_path.unlink(missing_ok=True)
+
+    def record_pending(self) -> tuple[float, bool] | None:
+        """Record a listen saved by a run of the app that was closed before it could."""
+        try:
+            data = json.loads(self.pending_path.read_text())
+            track_id, heard = str(data["track"]), float(data["seconds"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self.pending_path.unlink(missing_ok=True)
+            return None
+        self.pending_path.unlink(missing_ok=True)
+        track = self.library.get(track_id)
+        if track is None or heard <= 0:
+            return None
+        counted = counts_as_play(heard, track.duration)
+        self.library.record_listen(track.id, heard, counted)
+        self.trace(f"recorded {heard:.0f} s of {track.title}, heard before the app closed")
+        return heard, counted
+
+    # ----- a trace of the player, shown in Settings -----
+
+    def trace(self, event: str) -> None:
+        self.trace_lines.append(f"{time.strftime('%d %H:%M:%S')} {event}")
+        try:
+            self.trace_path.write_text("\n".join(self.trace_lines) + "\n")
+        except OSError:
+            pass
+
+    def _read_trace(self) -> list[str]:
+        try:
+            return self.trace_path.read_text().splitlines()[-TRACE_LINES:]
+        except OSError:
+            return []
 
     def next(self) -> Track | None:
         self.finish()
@@ -323,6 +417,7 @@ class Phone:
     def _load(self) -> Track | None:
         self.position = 0.0
         self.clock.reset()
+        self._drop_pending()
         self.clock.tick(0.0, True)
         return self.current
 
@@ -334,8 +429,15 @@ class Phone:
         by_device = [(self.settings.device if device is None else device, plays, seconds)
                      for device, seconds, plays in lib.device_totals()]
         grid = carbon.grid_intensity(self.settings.country)
-        return Stats(plays=int(totals["plays"]), seconds=totals["measured"] + totals["estimated"],
-                     measured=totals["measured"], by_device=by_device, downloaded=lib.downloaded_bytes(),
+        now = self.heard_now        # the track playing counts before it is recorded
+        if now:
+            here = self.settings.device
+            if here not in [name for name, _, _ in by_device]:
+                by_device.insert(0, (here, 0, 0.0))
+            by_device = [(name, plays, seconds + now if name == here else seconds)
+                         for name, plays, seconds in by_device]
+        return Stats(plays=int(totals["plays"]), seconds=totals["measured"] + totals["estimated"] + now,
+                     measured=totals["measured"] + now, by_device=by_device, downloaded=lib.downloaded_bytes(),
                      savings=savings.compare(lib.play_history(), lib.downloaded_bytes(),
                                              self.settings.kwh_per_gb, grid.g_per_kwh),
                      grid=grid)

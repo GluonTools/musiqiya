@@ -37,6 +37,11 @@ class ListenClock:
         self._last = position if playing else None
         self._last_at = now
 
+    def jump(self, position: float) -> None:
+        """The listener moved to `position`: listening goes on from there."""
+        if self._last is not None:
+            self._last, self._last_at = position, self._clock()
+
     def reset(self) -> float:
         heard, self.heard, self._last = self.heard, 0.0, None
         return heard

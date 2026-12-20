@@ -451,6 +451,55 @@ class TestPhone(SandboxTestCase):
     def phone_plays(self, phone):
         return {t.title: t.plays for t in phone.tracks(ALL) if t.plays}
 
+    def test_a_listen_stopped_midway_counts_even_if_the_app_is_closed(self):
+        from musiqiya.mobile.phone import Phone
+        phone = self.make_phone()
+        silent_mp3(self.music / "Long.mp3", seconds=300, title="Long")
+        phone.rescan()
+        track = phone.tracks(ON_DEVICE)[0]
+        phone.start([track], track)
+        for second in range(0, 26):
+            phone.report(float(second), True)
+        phone.seeked(200.0)                                     # skipping ahead is not listening
+        phone.report(201.0, True)
+        phone.report(201.0, False)                              # paused: what was heard is saved
+        self.assertEqual(round(phone.heard_now), 26)
+        stats = phone.stats()                                   # shown before it is recorded
+        self.assertEqual((round(stats.seconds), stats.plays), (26, 0))
+        self.assertEqual(round(stats.by_device[0][2]), 26)
+        self.assertTrue(phone.pending_path.exists())
+        # Android closes the app without a word; the next start records the listen
+        again = Phone(phone.settings, Library(phone.library.db_path))
+        self.addCleanup(again.library.close)
+        self.assertFalse(again.pending_path.exists())
+        self.assertEqual(round(again.library.listen_totals()["measured"]), 26)
+        self.assertEqual(self.phone_plays(again), {})           # 26 s of 300 s is not a play
+        self.assertIn("heard before the app closed", "\n".join(again.diagnose()))
+        self.assertIsNone(again.record_pending())               # recorded once only
+
+    def test_a_listen_is_recorded_once(self):
+        phone = self.make_phone()
+        silent_mp3(self.music / "Song.mp3", seconds=100, title="Song")
+        phone.rescan()
+        track = phone.tracks(ON_DEVICE)[0]
+        phone.start([track], track)
+        for second in range(0, 61):
+            phone.report(float(second), True)
+        self.assertTrue(phone.pending_path.exists())            # saved every few seconds
+        phone.stop()
+        self.assertFalse(phone.pending_path.exists())
+        self.assertIsNone(phone.record_pending())
+        self.assertEqual(round(phone.library.listen_totals()["measured"]), 60)
+        self.assertEqual(phone.stats().seconds, 60)
+
+    def test_the_end_of_a_track_is_seen_without_the_players_word(self):
+        phone = self.make_phone()
+        self.assertTrue(phone.ended(199.2, 199.2, 200))         # stays at the end
+        self.assertTrue(phone.ended(199.0, 0.0, 200))           # went back to the start once done
+        self.assertFalse(phone.ended(198.9, 199.8, 200))        # still playing its last second
+        self.assertFalse(phone.ended(120.0, 120.0, 200))        # paused in the middle
+        self.assertFalse(phone.ended(10.0, 0.0, 0))             # length unknown
+
     def test_music_anywhere_in_a_readable_folder_is_found(self):
         phone = self.make_phone()
         shared = self.music.parent                      # the phone's Music folder
