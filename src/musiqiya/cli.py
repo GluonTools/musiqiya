@@ -1,7 +1,7 @@
 """The `musiqiya` command: opens the app, or adds it to (removes it from) the system's app menu.
 
 `--add-to-menu` is for installs made without the Automatall manager
-(`uv tool install "git+…#subdirectory=apps/musiqiya"`), which would otherwise
+(`uv tool install "git+https://github.com/GluonTools/musiqiya.git"`), which would otherwise
 have no launcher. It writes the same entry the manager writes, so the two never
 show up twice.
 """

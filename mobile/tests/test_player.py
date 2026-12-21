@@ -4,7 +4,7 @@ Android's player does not always say what it does: these tests make sure the
 app still measures what was heard and still moves on to the next track when
 the player stays silent. Run with the phone app's environment:
 
-    uv run --project apps/musiqiya/mobile python -m unittest discover -s apps/musiqiya/mobile/tests
+    uv run --project mobile python -m unittest discover -s mobile/tests     (or python3 run_tests.py)
 """
 import asyncio
 import os

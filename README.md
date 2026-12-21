@@ -9,6 +9,8 @@ roughly, electricity and CO₂) listening locally saved compared to streaming.
 
 ## Install
 
+With the [Automatall](https://github.com/agussomacal/Automatall) manager:
+
     automatall install musiqiya
 
 It needs GTK 4, libadwaita and ffmpeg, plus a C compiler and the
@@ -22,7 +24,7 @@ with `musiqiya`.
 Musiqiya can be installed on its own, straight from this repository, with
 [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
-    uv tool install --managed-python "git+https://github.com/agussomacal/Automatall.git#subdirectory=apps/musiqiya"
+    uv tool install --managed-python "git+https://github.com/GluonTools/musiqiya.git"
     musiqiya --add-to-menu
 
 The second line adds it, with its icon, to the app menu
@@ -160,6 +162,10 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
 
 ## Develop
 
-    uv run --project apps/musiqiya musiqiya          # run from a checkout
-    uv run run_tests.py musiqiya                     # its tests, headless (a fake YouTube: no network)
-    uv run --project apps/musiqiya python apps/musiqiya/tools/update_carbon_data.py   # refresh the bundled grid figures
+    uv run musiqiya                              # run from a checkout
+    python3 run_tests.py                         # the tests, headless (a fake YouTube: no network)
+    uv run python tools/update_carbon_data.py    # refresh the bundled grid figures
+
+Android releases: push a tag `v<version>` (`git tag v0.1.0 && git push origin
+v0.1.0`) and the *Android* workflow builds the APK and publishes it on the
+Releases page; see [mobile/README.md](mobile/README.md).

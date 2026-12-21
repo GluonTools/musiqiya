@@ -9,7 +9,7 @@ and counts; searching and downloading stay on the computer for now.
 ## Install on the phone
 
 1. On the phone, open this repository's
-   [Releases](https://github.com/agussomacal/Automatall/releases) page, find
+   [Releases](https://github.com/GluonTools/musiqiya/releases) page, find
    the latest **Musiqiya … for Android** and download `musiqiya-….apk`.
 2. Open the downloaded file. Android asks once to allow installing apps from
    your browser (or file manager): allow it, then **Install**.
@@ -17,9 +17,8 @@ and counts; searching and downloading stay on the computer for now.
    folder** and turn on *All files access* for Musiqiya: it needs it to read
    the synced music and the other devices' plays, and to write its own.
 
-To get new versions automatically, add the repository to
-[Obtainium](https://obtainium.imranr.dev/) with the release filter
-`musiqiya-v.*`.
+To get new versions automatically, add `https://github.com/GluonTools/musiqiya`
+to [Obtainium](https://obtainium.imranr.dev/).
 
 ## Sync the music folder
 
@@ -66,7 +65,7 @@ is a link to `../src/musiqiya`: the phone uses the desktop app's code for the
 library, tags, playlists, statistics and savings, and adds its own screens
 (`src/musiqiya/mobile/`).
 
-    cd apps/musiqiya/mobile
+    cd mobile
     uv run flet build apk --arch arm64-v8a      # the APK lands in build/apk/
 
 The first build downloads Flutter, a JDK and the Android SDK (several GB, into
@@ -75,20 +74,21 @@ with USB debugging with `adb install build/apk/*.apk`.
 
 ### Releases
 
-The workflow `.github/workflows/musiqiya-android.yml` builds the APK on
+The workflow `.github/workflows/android.yml` builds the APK on
 GitHub and publishes it as a release when a tag is pushed:
 
-    git tag musiqiya-v0.1.0 && git push origin musiqiya-v0.1.0
+    git tag v0.1.0 && git push origin v0.1.0
 
 Android installs an update only when it is signed with the same key as the
-installed app. Create a key once and store it in the repository's secrets
+installed app. Create a key once and store it in the secrets (for GluonTools
+they are organization secrets, shared with this repository)
 (without it every release has a throwaway key, and the app must be uninstalled
 before each update, losing its settings):
 
     keytool -genkeypair -v -keystore musiqiya.jks -alias musiqiya \
         -keyalg RSA -keysize 2048 -validity 10000
-    gh secret set MUSIQIYA_KEYSTORE < <(base64 -w0 musiqiya.jks)
-    gh secret set MUSIQIYA_KEYSTORE_PASSWORD     # the password chosen above
+    gh secret set MUSIQIYA_KEYSTORE --org GluonTools --repos musiqiya < <(base64 -w0 musiqiya.jks)
+    gh secret set MUSIQIYA_KEYSTORE_PASSWORD --org GluonTools --repos musiqiya   # the password chosen above
 
 Keep `musiqiya.jks` and its password somewhere safe and out of the
 repository.

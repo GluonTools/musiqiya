@@ -1,6 +1,6 @@
 """Regenerate src/musiqiya/data/carbon_intensity.json, the grid figures Musiqiya ships with.
 
-    uv run --project apps/musiqiya python apps/musiqiya/tools/update_carbon_data.py
+    uv run python tools/update_carbon_data.py
 
 Carbon intensity of electricity (g CO2 per kWh, latest year per country) from
 Our World in Data (Ember and Energy Institute data, CC BY 4.0). Country codes
