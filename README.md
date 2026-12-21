@@ -160,6 +160,23 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
   cover art).
 - Only YouTube is supported.
 
+## Roadmap
+
+- **A space limit for the music folder.** Choose how much disk the music may
+  take; when it is reached, Musiqiya proposes deleting the songs you play
+  least, shows the list, and deletes nothing unless you agree. Starred songs
+  and songs in playlists are kept.
+- **Rediscover what you have.** From time to time, point out songs you have
+  not listened to in a long time (or never), and optionally mix into what is
+  playing other songs from your library that match it (same tags, artist or
+  playlist neighbours).
+- **Local recommendations.** From what you listen to most, suggest artists
+  and songs you might like to search for online. Worked out on your computer
+  from your own library and plays, with no account and nothing sent to a
+  service.
+- On the phone: see [mobile/README.md](mobile/README.md#not-yet) (searching
+  from the phone, editing stars, tags and playlists, lock-screen controls).
+
 ## Develop
 
     uv run musiqiya                              # run from a checkout
