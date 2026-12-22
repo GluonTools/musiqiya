@@ -42,8 +42,8 @@ The second line adds it, with its icon, to the app menu
 (`musiqiya --remove-from-menu` takes it out). `uv tool upgrade automatall-musiqiya`
 updates it, yt-dlp included.
 
-Or with the [Automatall](https://github.com/agussomacal/Automatall) manager,
-which checks those for you: `automatall install musiqiya`.
+Or with the [Micro Apps](https://github.com/GluonTools/micro-apps) manager,
+which checks those for you: `micro-apps install musiqiya`.
 
 All of them use the same settings and library; install it only one way, or it
 appears twice in the app menu.
