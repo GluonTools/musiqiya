@@ -1,0 +1,13 @@
+name: AI footprint
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  footprint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Checks that .footprint-ai/ (ledger, badge, summary) and the README block agree.
+      # The counting itself runs locally, in the pre-commit hook (see footprint-ai's README).
+      - uses: GluonTools/footprint-ai@2f9604c8383e4bdb1d969e462d7d5c44f6f78990
+        if: hashFiles('.footprint-ai/ledger.json') != ''  # nothing to check until the first count
