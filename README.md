@@ -2,6 +2,10 @@
 
 # Musiqiya
 
+<!-- footprint-ai:start -->
+[![AI footprint](.footprint-ai/badge.svg)](.footprint-ai/SUMMARY.md)
+<!-- footprint-ai:end -->
+
 Find music on YouTube, download the sound only, and listen to it from your own
 files. Musiqiya keeps track of what you listen to most, keeps stars, tags and
 playlists inside the music files themselves, and shows how much data (and,
