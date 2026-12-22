@@ -1,6 +1,6 @@
 [project]
 name = "automatall-musiqiya"
-version = "0.1.0"
+version = "0.1.1"
 description = "Search, download and keep track of music from YouTube"
 requires-python = ">=3.10"
 dependencies = [

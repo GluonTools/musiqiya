@@ -1,7 +1,7 @@
 # Musiqiya for Android, built with Flet: see README.md in this folder.
 [project]
 name = "musiqiya-phone"
-version = "0.1.0"
+version = "0.1.1"
 description = "Listen to your Musiqiya music on the phone and share listening statistics with your computers"
 requires-python = ">=3.10"
 dependencies = [

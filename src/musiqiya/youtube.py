@@ -83,11 +83,12 @@ def find_ffmpeg() -> str | None:
 
 
 def find_deno() -> str | None:
-    """Deno on PATH, else the one the `deno` package installed next to this Python."""
+    """Deno on PATH, else the one the `deno` package installed next to this Python, or the .deb's."""
     found = shutil.which("deno")
     if found:
         return found
-    for folder in (Path(sysconfig.get_path("scripts")), Path(sys.executable).parent):
+    for folder in (Path(sysconfig.get_path("scripts")), Path(sys.executable).parent,
+                   Path(__file__).resolve().parents[2] / "bin"):      # see packaging/build_deb.py
         candidate = folder / "deno"
         if candidate.is_file():
             return str(candidate)

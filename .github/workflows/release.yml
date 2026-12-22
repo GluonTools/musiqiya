@@ -1,0 +1,150 @@
+# Builds the Linux package (packaging/build_deb.py) and the Android app (mobile/).
+#
+#   Push a version tag      git tag v0.1.1 && git push origin v0.1.1
+#     -> builds and tests, then publishes on the GitHub Releases page.
+#     A tag with a suffix (v0.1.1-rc1) makes a pre-release, for testing.
+#     The tag must match the version in pyproject.toml.
+#   Run by hand             Actions -> Release builds -> Run workflow
+#     -> only builds and tests; download from the run's page (no Release).
+name: Release builds
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (.deb)
+    runs-on: ubuntu-24.04       # the oldest supported
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag matches the app's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "${tag%%-*}" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
+            exit 1
+          fi
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Build
+        run: python3 packaging/build_deb.py
+
+      - name: Install it, as a user would
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/*.deb xvfb dbus-daemon
+
+      - name: Tests, on the installed app
+        run: python3 run_tests.py --packaged /
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: musiqiya-linux
+          path: dist/*.deb
+          if-no-files-found: error
+
+  installs:
+    name: Opens on ${{ matrix.image }}
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "debian:13"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: musiqiya-linux
+          path: dist
+      - name: Install on a bare system and open it
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/*.deb xvfb dbus-daemon
+          python3 packaging/build_deb.py --check-installed
+
+  android:
+    # The APK, for the phone (or to keep up to date with Obtainium): see mobile/README.md
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Signing key
+        # Without it the APK is signed with a throwaway key, and each new one has to be
+        # uninstalled before installing (Android only updates apps signed by the same key).
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MUSIQIYA_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/musiqiya.jks"
+            echo "FLET_ANDROID_SIGNING_KEY_STORE=$RUNNER_TEMP/musiqiya.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No MUSIQIYA_KEYSTORE secret: the APK gets a throwaway signature."
+          fi
+
+      - name: Version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then version="${GITHUB_REF_NAME#v}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD: ${{ secrets.MUSIQIYA_KEYSTORE_PASSWORD }}
+          FLET_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.MUSIQIYA_KEYSTORE_PASSWORD }}
+          FLET_ANDROID_SIGNING_KEY_ALIAS: musiqiya
+        run: |
+          # Android refuses updates with a lower build number: +100 stays above those of
+          # the releases made by the former android.yml, whose runs were counted apart.
+          uv run flet build apk --yes --no-rich-output \
+            --arch arm64-v8a armeabi-v7a \
+            --build-version "$VERSION" --build-number "$((GITHUB_RUN_NUMBER + 100))"
+          mkdir -p dist
+          cp build/apk/*.apk "dist/musiqiya-$VERSION.apk"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musiqiya-android
+          path: mobile/dist/*.apk
+
+  release:
+    name: Publish the Release
+    needs: [linux, installs, android]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: downloads
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Musiqiya ${{ github.ref_name }}
+          body_path: packaging/RELEASE_NOTES.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: downloads/*

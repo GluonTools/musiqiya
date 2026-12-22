@@ -9,30 +9,40 @@ roughly, electricity and CO₂) listening locally saved compared to streaming.
 
 ## Install
 
-With the [Automatall](https://github.com/agussomacal/Automatall) manager:
+On Ubuntu 24.04 or newer, Debian 13 or newer, and systems based on them (64-bit
+Intel/AMD): download `musiqiya_…_amd64.deb` from the
+[latest release](https://github.com/GluonTools/musiqiya/releases/latest) and
+open it with your software installer, or in a terminal:
 
-    automatall install musiqiya
+    sudo apt install ./musiqiya_*_amd64.deb
 
-It needs GTK 4, libadwaita and ffmpeg, plus a C compiler and the
-GObject-introspection and Cairo headers to build PyGObject; the manager checks
-them and offers the install command. yt-dlp and the JavaScript runtime it
-needs for YouTube (Deno) come with the app. Start it from the app menu, or
-with `musiqiya`.
+It brings everything it needs, yt-dlp and the JavaScript runtime it uses for
+YouTube (Deno) included, and adds Musiqiya to the app menu (the command is
+`musiqiya`). To update, install the newer file the same way; to remove it,
+`sudo apt remove musiqiya` (your music and library stay).
 
-### Without the manager
+YouTube changes often, and yt-dlp with it: if searches or downloads stop
+working, install the latest release.
 
-Musiqiya can be installed on its own, straight from this repository, with
-[uv](https://docs.astral.sh/uv/getting-started/installation/):
+### Other ways
+
+On other Linux distributions, with
+[uv](https://docs.astral.sh/uv/getting-started/installation/), GTK 4,
+libadwaita 1.5 or newer, ffmpeg, a C compiler and the GObject-introspection and
+Cairo headers (to build PyGObject) installed:
 
     uv tool install --managed-python "git+https://github.com/GluonTools/musiqiya.git"
     musiqiya --add-to-menu
 
 The second line adds it, with its icon, to the app menu
-(`musiqiya --remove-from-menu` takes it out). Install the system packages
-yourself first; on Debian or Ubuntu:
+(`musiqiya --remove-from-menu` takes it out). `uv tool upgrade automatall-musiqiya`
+updates it, yt-dlp included.
 
-    sudo apt install gir1.2-gtk-4.0 gir1.2-adw-1 ffmpeg \
-        build-essential pkg-config libgirepository-2.0-dev libcairo2-dev
+Or with the [Automatall](https://github.com/agussomacal/Automatall) manager,
+which checks those for you: `automatall install musiqiya`.
+
+All of them use the same settings and library; install it only one way, or it
+appears twice in the app menu.
 
 ### On the phone
 
@@ -174,6 +184,10 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
   and songs you might like to search for online. Worked out on your computer
   from your own library and plays, with no account and nothing sent to a
   service.
+- **More installers.** Windows and macOS; for Linux, an `.rpm`, a PKGBUILD, a
+  Flatpak and ARM computers.
+- **Updates by themselves** (an apt repository, rebuilt when yt-dlp changes)
+  instead of downloading each release.
 - On the phone: see [mobile/README.md](mobile/README.md#not-yet) (searching
   from the phone, editing stars, tags and playlists, lock-screen controls).
 
@@ -182,7 +196,12 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
     uv run musiqiya                              # run from a checkout
     python3 run_tests.py                         # the tests, headless (a fake YouTube: no network)
     uv run python tools/update_carbon_data.py    # refresh the bundled grid figures
+    python3 packaging/build_deb.py --check       # build the .deb in dist/ and open it, headless
+    python3 run_tests.py --packaged build/deb    # the tests, on what was packaged
 
-Android releases: push a tag `v<version>` (`git tag v0.1.0 && git push origin
-v0.1.0`) and the *Android* workflow builds the APK and publishes it on the
-Releases page; see [mobile/README.md](mobile/README.md).
+Releases: set the version in `pyproject.toml`, `mobile/pyproject.toml` and
+`src/musiqiya/__init__.py`, and push the tag `v<version>`
+(`git tag v0.1.1 && git push origin v0.1.1`). The *Release builds* workflow
+builds the `.deb` and the Android APK, tests the `.deb` on Ubuntu and Debian,
+and publishes both in one release. About the APK, see
+[mobile/README.md](mobile/README.md).

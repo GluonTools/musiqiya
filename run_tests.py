@@ -4,6 +4,8 @@
     python3 run_tests.py --no-gui   # only the fast ones, no display needed
     python3 run_tests.py --show     # GUI tests on your real display, to watch them
     python3 run_tests.py -v         # print the tests' output, not only failures'
+    python3 run_tests.py --packaged build/deb   # the desktop app as packaging/build_deb.py packed it,
+                                                # with the system's Python and PyGObject
 
 GUI tests need Xvfb, or GTK's Broadway daemon (gtk4-broadwayd); see tests/headless.py.
 """
@@ -34,10 +36,11 @@ def main() -> int:
     parser.add_argument("--no-gui", action="store_true", help="skip the GUI tests")
     parser.add_argument("--show", action="store_true", help="run GUI tests on your real display")
     parser.add_argument("-v", "--verbose", action="store_true", help="print the tests' output")
+    parser.add_argument("--packaged", type=Path, metavar="FOLDER", help="test the unpacked .deb in FOLDER (/ if installed)")
     args = parser.parse_args()
 
     unsnap()
-    if not shutil.which("uv"):
+    if not args.packaged and not shutil.which("uv"):
         sys.exit("uv is not on PATH: https://docs.astral.sh/uv/")
     tier_names = ["unit"] + ([] if args.no_gui else ["gui"])
     base_env = {**os.environ, TIERS_VAR: ",".join(tier_names), "PYTHONUNBUFFERED": "1"}
@@ -50,10 +53,15 @@ def main() -> int:
         for note in notes:
             print(f"note: {note}")
         failed = False
-        for name, project, tests, toolkit in SUITES:
+        suites = SUITES
+        if args.packaged:
+            suites = SUITES[:1]
+            base_env["PYTHONPATH"] = str(args.packaged.resolve() / "usr/lib/musiqiya/lib")
+        for name, project, tests, toolkit in suites:
             print(f"== {name}", flush=True)
             started = time.monotonic()
-            command = ["uv", "run", "--quiet", "--project", project, "python", "-m", "unittest", "discover", "-s", tests]
+            python = ["/usr/bin/python3"] if args.packaged else ["uv", "run", "--quiet", "--project", project, "python"]
+            command = [*python, "-m", "unittest", "discover", "-s", tests]
             proc = subprocess.run(bus + command, cwd=ROOT, env=toolkit_env(toolkit, base_env),
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if args.verbose or proc.returncode:

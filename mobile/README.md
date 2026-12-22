@@ -10,7 +10,7 @@ and counts; searching and downloading stay on the computer for now.
 
 1. On the phone, open this repository's
    [Releases](https://github.com/GluonTools/musiqiya/releases) page, find
-   the latest **Musiqiya … for Android** and download `musiqiya-….apk`.
+   the latest **Musiqiya** and download `musiqiya-….apk`.
 2. Open the downloaded file. Android asks once to allow installing apps from
    your browser (or file manager): allow it, then **Install**.
 3. Start Musiqiya. Under **Settings**, press **Allow access to the music
@@ -74,10 +74,10 @@ with USB debugging with `adb install build/apk/*.apk`.
 
 ### Releases
 
-The workflow `.github/workflows/android.yml` builds the APK on
-GitHub and publishes it as a release when a tag is pushed:
+The workflow `.github/workflows/release.yml` builds the APK on GitHub and
+publishes it, next to the computer's package, when a tag is pushed:
 
-    git tag v0.1.0 && git push origin v0.1.0
+    git tag v0.1.1 && git push origin v0.1.1
 
 Android installs an update only when it is signed with the same key as the
 installed app. Create a key once and store it in the secrets (for GluonTools
