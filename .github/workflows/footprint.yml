@@ -9,5 +9,5 @@ jobs:
       - uses: actions/checkout@v4
       # Checks that .footprint-ai/ (ledger, badge, summary) and the README block agree.
       # The counting itself runs locally, in the pre-commit hook (see footprint-ai's README).
-      - uses: GluonTools/footprint-ai@2f9604c8383e4bdb1d969e462d7d5c44f6f78990
+      - uses: GluonTools/footprint-ai@v1
         if: hashFiles('.footprint-ai/ledger.json') != ''  # nothing to check until the first count
