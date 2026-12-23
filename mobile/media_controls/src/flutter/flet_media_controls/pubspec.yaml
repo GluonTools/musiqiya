@@ -1,0 +1,20 @@
+name: flet_media_controls
+description: Lock-screen and headphone controls for a Flet audio app on Android
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.2.3 <4.0.0'
+  flutter: ">=3.10.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flet: any      # the app's own, which `flet build` pins
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.gluontools.media_controls
+        pluginClass: MediaControlsPlugin

@@ -1,0 +1,17 @@
+# A Flet extension: what is playing on Android's lock screen, and headphone buttons.
+[project]
+name = "flet-media-controls"
+version = "0.1.0"
+description = "Lock-screen and headphone controls for a Flet audio app on Android"
+requires-python = ">=3.10"
+dependencies = ["flet>=1.0"]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"flutter.flet_media_controls" = ["**/*"]
