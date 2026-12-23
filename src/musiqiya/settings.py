@@ -29,6 +29,16 @@ class Settings:
     country: str = ""                  # ISO code for the CO2 figures; empty: detect it
     kwh_per_gb: float = 0.02           # energy to move 1 GB over the internet (see savings.py)
     device_name: str = ""              # names this device's listening log; empty: the computer's name
+    # Newer versions (see updates.py)
+    check_updates: bool = True
+    updates_checked_at: float = 0.0
+    latest_version: str = ""           # the latest release, when last asked
+    dismissed_version: str = ""        # do not tell about this one again
+    space_limit_gb: float = 0.0        # for the music folders (see space.py); 0: no limit
+    # Songs not played in a long time (see rediscover.py)
+    suggest_forgotten: bool = True
+    suggested_at: float = 0.0
+    mix_forgotten: bool = False        # mix them into what is playing
     # Listen: how it was last left
     listen_view: str = "folders"       # "folders" or "tracks"
     track_sort: str = "plays"          # see browse.SORTS

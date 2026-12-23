@@ -117,11 +117,19 @@ jobs:
         run: |
           # Android refuses updates with a lower build number: +100 stays above those of
           # the releases made by the former android.yml, whose runs were counted apart.
+          # One APK per processor (pyproject.toml): Flutter adds 1000 or 2000 to the build
+          # number of each, so going back to a single APK would need a higher number.
           uv run flet build apk --yes --no-rich-output \
             --arch arm64-v8a armeabi-v7a \
             --build-version "$VERSION" --build-number "$((GITHUB_RUN_NUMBER + 100))"
           mkdir -p dist
-          cp build/apk/*.apk "dist/musiqiya-$VERSION.apk"
+          for abi in arm64-v8a armeabi-v7a; do     # Obtainium chooses by these names
+            files=(build/apk/*"$abi"*.apk)
+            if [ "${#files[@]}" != 1 ] || [ ! -f "${files[0]}" ]; then
+              echo "::error::Expected one APK for $abi"; ls -l build/apk; exit 1
+            fi
+            cp "${files[0]}" "dist/musiqiya-$VERSION-$abi.apk"
+          done
           ls -l dist
 
       - uses: actions/upload-artifact@v4

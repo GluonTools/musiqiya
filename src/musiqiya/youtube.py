@@ -4,11 +4,14 @@ Runs on worker threads: nothing here touches GTK or the library database.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
 import sys
 import sysconfig
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -87,7 +90,7 @@ def find_deno() -> str | None:
     found = shutil.which("deno")
     if found:
         return found
-    for folder in (Path(sysconfig.get_path("scripts")), Path(sys.executable).parent,
+    for folder in (Path(sysconfig.get_path("scripts")), Path(sys.executable or "/").parent,
                    Path(__file__).resolve().parents[2] / "bin"):      # see packaging/build_deb.py
         candidate = folder / "deno"
         if candidate.is_file():
@@ -235,3 +238,18 @@ def fetch_thumbnail(video_id: str) -> Path | None:
 
 def _clean(message: str) -> str:
     return message.replace("ERROR: ", "").strip()
+
+
+def describe(video_id: str) -> Track:
+    """The video's title and channel, without yt-dlp (which needs a JavaScript runtime for one video)."""
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    query = urllib.parse.urlencode({"url": url, "format": "json"})
+    request = urllib.request.Request(f"https://www.youtube.com/oembed?{query}", headers={"User-Agent": "Musiqiya"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            data = json.loads(response.read(1024 * 1024))
+    except urllib.error.HTTPError:
+        raise YouTubeError("This video does not exist, or is private") from None
+    except (OSError, ValueError) as e:
+        raise YouTubeError(f"Could not reach YouTube: {e}") from None
+    return Track(video_id, str(data.get("title") or video_id), str(data.get("author_name") or ""), webpage_url=url)

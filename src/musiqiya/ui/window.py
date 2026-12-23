@@ -8,18 +8,22 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 import time
 
-from .. import carbon, filetags, paths, playlists, savings
-from ..library import ON_DEVICE, Library, Track
+from .. import __version__, carbon, filetags, paths, playlists, rediscover, savings, space, updates
+from ..browse import FolderTree
+from ..library import ON_DEVICE, Library, Track, format_size, storage_report
 from ..playlists import Playlist
 from ..settings import Settings
+from ..wanted import WantedList
 from .common import Thumbnails, in_background, short_path
 from .download_dialog import DownloadDialog
 from .downloads import Downloads
 from .library_page import LibraryPage
+from .notices import Notice, Notices
 from .player_bar import PlayerBar
 from .playlists_page import PlaylistsPage
 from .preferences import PreferencesDialog
 from .search_page import SearchPage
+from .space_dialog import SpaceDialog
 from .track_dialog import TrackDialog
 
 RESCAN_EVERY_S = 5   # at most, when the window comes back to the front
@@ -78,6 +82,7 @@ class MainWindow(Adw.ApplicationWindow):
         menu.append("Preferences", "win.preferences")
         menu.append("Storage", "win.storage")
         menu.append("Listening and Savings", "win.impact")
+        menu.append("Rediscover Songs", "win.rediscover")
         menu.append("Rescan Music Folders", "win.rescan")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
         badge_content = Adw.ButtonContent(icon_name="power-profile-power-saver-symbolic", label="")
@@ -88,6 +93,7 @@ class MainWindow(Adw.ApplicationWindow):
         for name, callback in (("preferences", lambda *_: self.show_preferences()),
                                ("storage", lambda *_: self.show_preferences("storage")),
                                ("impact", lambda *_: self.show_preferences("impact")),
+                               ("rediscover", lambda *_: self.play_forgotten()),
                                ("rescan", lambda *_: self.rescan(notify=True))):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", callback)
@@ -96,6 +102,18 @@ class MainWindow(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay(child=self.stack)
         view = Adw.ToolbarView(content=self.toasts)
         view.add_top_bar(header)
+        self.update_notice = Notice(
+            "See and Download", lambda: Gtk.UriLauncher(uri=updates.DOWNLOAD_PAGE).launch(self),
+            self._dismiss_update, tooltip=updates.DOWNLOAD_PAGE, dismiss_tooltip="Hide until the next version")
+        self.wanted_notice = Notice("Download", self.download_wanted, self._dismiss_wanted)
+        self.space_notice = Notice("Review…", self.review_space, self._dismiss_space)
+        self.forgotten_notice = Notice("Play", self._play_suggested, dismiss_tooltip="Hide until next week")
+        view.add_top_bar(Notices(self.wanted_notice, self.space_notice, self.update_notice, self.forgotten_notice))
+        self.wanted: list[Track] = []                # asked for on other devices, not here yet
+        self.wanted_dismissed: set[str] = set()      # not now: until the app is opened again
+        self.space_proposal: space.Proposal | None = None
+        self.space_dismissed = False
+        self.suggested: list[Track] = []
         view.add_bottom_bar(self.player)
         self.player.listeners.append(self._on_now_playing)
         self.set_content(view)
@@ -106,6 +124,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.update_badge()
         # fresher grid figures, at most once a month, when online
         in_background(carbon.refresh, lambda updated: updated and self.update_grid(), lambda error: None)
+        self._show_update()
+        self.check_updates()
+        self.suggest_forgotten()
+        self.check_space()
+        GLib.timeout_add_seconds(3600, self._every_hour)     # if it stays open for days
 
     # ----- navigation -----
 
@@ -126,6 +149,181 @@ class MainWindow(Adw.ApplicationWindow):
 
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text), timeout=4))
+
+    def _every_hour(self) -> bool:
+        self.check_updates()
+        self.suggest_forgotten()
+        return True
+
+    # ----- newer versions -----
+
+    def _show_update(self) -> None:
+        settings = self.settings
+        self.update_notice.show_text(f"Musiqiya {settings.latest_version} is available (you have {__version__})")
+        self.update_notice.set_active(settings.check_updates and not updates.from_apt()
+                                      and settings.latest_version != settings.dismissed_version
+                                      and updates.is_newer(settings.latest_version, __version__))
+
+    def _dismiss_update(self, *_) -> None:
+        self.settings.dismissed_version = self.settings.latest_version
+        self.settings.save()
+        self._show_update()
+
+    def set_check_updates(self, allowed: bool) -> None:
+        self.settings.check_updates = allowed
+        self.settings.save()
+        self._show_update()
+        self.check_updates()
+
+    def check_updates(self, on_done: Callable[[str], None] | None = None) -> None:
+        """Ask GitHub, if allowed and not asked today; or now, when the user wants to know (`on_done` is told)."""
+        settings = self.settings
+        if on_done is None and not (settings.check_updates and not updates.from_apt()
+                                    and updates.is_due(settings.updates_checked_at, time.time())):
+            return
+
+        def found(latest: str) -> None:
+            settings.updates_checked_at, settings.latest_version = time.time(), latest
+            if on_done is not None:
+                settings.dismissed_version = ""      # asked on purpose: show it again
+            settings.save()
+            self._show_update()
+            if on_done is not None:
+                on_done(f"Version {latest} is available" if updates.is_newer(latest, __version__)
+                        else "You have the latest version")
+
+        def failed(error: Exception) -> None:       # offline: asked again within the hour
+            if on_done is not None:
+                on_done(f"Could not check: {error}")
+        in_background(updates.latest_version, found, failed)
+
+    # ----- asked for on other devices -----
+
+    def wanted_list(self) -> WantedList:
+        return WantedList(self.settings.music_folder, self.settings.device)
+
+    def refresh_wanted(self) -> None:
+        """Songs the phone asks for that are neither here nor on their way."""
+        by_device = {}
+        for device, tracks in self.wanted_list().others().items():
+            missing = [t for t in tracks if t.id not in self.wanted_dismissed and not self.downloads.state(t.id)
+                       and not ((known := self.library.get(t.id)) and known.on_device)]
+            if missing:
+                by_device[device] = missing
+        self.wanted = list({t.id: t for tracks in by_device.values() for t in tracks}.values())
+        if not self.wanted:
+            self.wanted_notice.set_active(False)
+            return
+        what = f"“{self.wanted[0].title}” was" if len(self.wanted) == 1 else f"{len(self.wanted)} songs were"
+        self.wanted_notice.show_text(f"{what} asked for on {', '.join(by_device)}")
+
+    def download_wanted(self) -> None:
+        """Into the music folder itself, which is the one that is synced."""
+        folder = Path(self.settings.music_folder).expanduser()
+        for track in self.wanted:
+            self.downloads.start(track, folder, self.settings.audio_format)
+        self.refresh_wanted()
+
+    def _dismiss_wanted(self) -> None:
+        self.wanted_dismissed |= {t.id for t in self.wanted}
+
+    # ----- the space limit -----
+
+    def check_space(self) -> None:
+        """Measure the music, and say so if it takes more than the limit."""
+        if self.settings.space_limit_gb <= 0:
+            self.space_proposal = None
+            self.space_notice.set_active(False)
+            return
+        folders, listened = self.settings.music_folders(), self.library.listened()
+
+        def measured(report) -> None:
+            in_playlists = {str(entry) for playlist in self.playlists for entry in playlist.entries}
+            self.space_proposal = space.propose(report, self.library.tracks(ON_DEVICE), in_playlists,
+                                                int(self.settings.space_limit_gb * space.GB))
+            if self.space_proposal is None or self.space_dismissed:
+                self.space_notice.set_active(False)
+                return
+            self.space_notice.show_text(f"Your music takes {format_size(report.total_size)}: more than the "
+                                        f"{self.settings.space_limit_gb:g} GB you chose")
+        in_background(lambda: storage_report(folders, listened), measured, lambda error: None)
+
+    def set_space_limit(self, gigabytes: float) -> None:
+        self.settings.space_limit_gb = gigabytes
+        self.settings.save()
+        self.space_dismissed = False
+        self.check_space()
+
+    def _dismiss_space(self) -> None:
+        self.space_dismissed = True      # until the app is opened again, or the limit changes
+
+    def review_space(self) -> SpaceDialog | None:
+        if self.space_proposal is None:
+            return None
+        if not self.space_proposal.songs:
+            self.toast("Every song has stars, is in a playlist, or is new: nothing to propose")
+            return None
+        return self.present_dialog(SpaceDialog(self.space_proposal, self.trash_songs))
+
+    def trash_songs(self, tracks: list[Track]) -> None:
+        """To the trash, never deleted for good: downloads stay in the library as online tracks."""
+        failed = 0
+        for track in tracks:
+            if self.player.current is not None and self.player.current.id == track.id:
+                self.player.stop()
+            try:
+                self.trash(Path(track.path))
+            except GLib.Error:
+                failed += 1
+        self.rescan()
+        self.check_space()
+        moved = len(tracks) - failed
+        self.toast(f"Moved {moved} song{'s' if moved != 1 else ''} to the trash"
+                   + (f"; {failed} could not be moved" if failed else ""))
+
+    @staticmethod
+    def trash(path: Path) -> None:
+        Gio.File.new_for_path(str(path)).trash(None)
+
+    # ----- songs not played in a long time -----
+
+    def suggest_forgotten(self) -> None:
+        """Once a week, point one out."""
+        settings, now = self.settings, time.time()
+        if not settings.suggest_forgotten or 0 <= now - settings.suggested_at < rediscover.SUGGEST_EVERY:
+            return
+        self.suggested = rediscover.pick(self.library.tracks(ON_DEVICE), 20)
+        if not self.suggested:
+            return
+        settings.suggested_at = now
+        settings.save()
+        song = self.suggested[0]
+        self.forgotten_notice.show_text(f"Remember “{song.title}”{f' by {song.artist}' if song.artist else ''}? "
+                                        f"{rediscover.how_long(song)}")
+
+    def set_suggest_forgotten(self, on: bool) -> None:
+        self.settings.suggest_forgotten = on
+        self.settings.save()
+        if not on:
+            self.forgotten_notice.set_active(False)
+
+    def _play_suggested(self) -> None:
+        """That song, then other forgotten ones."""
+        self.forgotten_notice.set_active(False)
+        self.play_many([self.library.get(t.id) or t for t in self.suggested], mix=False)
+
+    def play_forgotten(self) -> None:
+        tracks = rediscover.pick(self.library.tracks(ON_DEVICE), 50)
+        if tracks:
+            self.play_many(tracks, mix=False)
+        else:
+            self.toast("You have listened to all your music in the last six months")
+
+    def _mixed(self, queue: list[Track], start: int = 0) -> list[Track]:
+        if not self.settings.mix_forgotten:
+            return queue
+        tracks = self.library.tracks(ON_DEVICE)
+        return rediscover.mix(queue, start, tracks, FolderTree(self.settings.music_folders(), tracks), self.playlists)
 
     # ----- tracks -----
 
@@ -151,7 +349,8 @@ class MainWindow(Adw.ApplicationWindow):
         ids = [t.id for t in queue]
         if track.id not in ids:
             queue, ids = [track], [track.id]
-        self.player.play_queue(queue, ids.index(track.id))
+        start = ids.index(track.id)
+        self.player.play_queue(self._mixed(queue, start), start)
 
     def listened(self, track: Track, seconds: float, counted: bool) -> None:
         """The player's report: `seconds` of `track` were really heard."""
@@ -205,14 +404,14 @@ class MainWindow(Adw.ApplicationWindow):
         elif new:
             self.toast(f"Saved {len(new)} tracks for later")
 
-    def play_many(self, tracks: list[Track]) -> None:
+    def play_many(self, tracks: list[Track], mix: bool = True) -> None:
         tracks = [t for t in tracks if t.on_device]
         if not tracks:
             return
         if self.settings.play_in == "app":
             self.open_in_app(tracks)
         else:
-            self.player.play_queue(tracks)
+            self.player.play_queue(self._mixed(tracks) if mix else tracks)
 
     def open_in_app(self, tracks: list[Track]) -> None:
         """Open tracks in the system's music app (several as one queue: a playlist file in the cache).
@@ -278,9 +477,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.search_page.refresh_row(track.id)
         self.toast(f"Downloaded “{track.title}”")
         self.update_badge()
+        self.check_space()
 
     def _download_failed(self, track: Track, error: Exception) -> None:
         self.toast(f"Could not download “{track.title}”: {error}")
+        self.refresh_wanted()
 
     def rescan(self, notify: bool = False) -> None:
         self.last_scan = time.monotonic()
@@ -292,6 +493,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.library_page.refresh()
         self.search_page.refresh()
         self.playlists_page.refresh()
+        self.refresh_wanted()
         if repaired:
             self.toast(f"Updated {repaired} playlist{'s' if repaired != 1 else ''} after files moved")
         if notify:

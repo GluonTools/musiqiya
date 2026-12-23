@@ -5,7 +5,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gtk
 
-from .. import carbon, savings
+from .. import __version__, carbon, savings, updates
 from ..library import StorageReport, format_size, storage_report
 from ..settings import AUDIO_FORMATS
 from .common import choose_folder, in_background, short_path
@@ -68,8 +68,42 @@ class PreferencesDialog(Adw.PreferencesDialog):
                                                     "folder, in .musiqiya/<this name>.jsonl")
         self.device_row.connect("apply", self._on_device_name)
         listening.add(self.device_row)
+        self.suggest_row = Adw.SwitchRow(title="Point out forgotten songs", active=settings.suggest_forgotten,
+                                         subtitle="Once a week: one you have not played in six months, or never")
+        self.suggest_row.connect("notify::active",
+                                 lambda row, _: self.window.set_suggest_forgotten(row.get_active()))
+        listening.add(self.suggest_row)
+        self.mix_row = Adw.SwitchRow(title="Mix them into what is playing", active=settings.mix_forgotten,
+                                     subtitle="One after every four songs, with the same tags, artist or playlists")
+        self.mix_row.connect("notify::active", self._on_mix)
+        listening.add(self.mix_row)
         page.add(listening)
+
+        newer = Adw.PreferencesGroup(title="Updates",
+                                     description="New versions arrive with your system's updates."
+                                     if updates.from_apt() else
+                                     "Once a day, Musiqiya asks GitHub whether there is a newer version. "
+                                     "It sends nothing about you or your music, and installs nothing.")
+        self.updates_row = Adw.SwitchRow(title="Check for updates", active=settings.check_updates,
+                                         visible=not updates.from_apt())
+        self.updates_row.connect("notify::active", lambda row, _: self.window.set_check_updates(row.get_active()))
+        newer.add(self.updates_row)
+        self.version_row = Adw.ActionRow(title=f"Version {__version__}", use_markup=False)
+        self.check_now = Gtk.Button(label="Check Now", valign=Gtk.Align.CENTER)
+        self.check_now.connect("clicked", self._on_check_now)
+        self.version_row.add_suffix(self.check_now)
+        newer.add(self.version_row)
+        page.add(newer)
         return page
+
+    def _on_check_now(self, button) -> None:
+        button.set_sensitive(False)
+        self.version_row.set_subtitle("Asking GitHub…")
+
+        def done(text: str) -> None:
+            button.set_sensitive(True)
+            self.version_row.set_subtitle(text)
+        self.window.check_updates(on_done=done)
 
     def _on_device_name(self, row) -> None:
         from ..devicelog import safe_name
@@ -81,8 +115,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
         log = self.window.library.log
         if log is not None:
             log.rename(name)
+        self.window.refresh_wanted()
         self.window.library.import_logs()
         self.show_impact()
+
+    def _on_mix(self, row, _param) -> None:
+        self.window.settings.mix_forgotten = row.get_active()
+        self.window.settings.save()
 
     def _on_play_in(self, row, _param) -> None:
         self.window.settings.play_in = self.play_keys[row.get_selected()]
@@ -128,6 +167,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.view_row.connect("notify::selected", lambda *_: self.show_storage())
         summary.add(self.total_row)
         summary.add(self.view_row)
+        self.limit_row = Adw.SpinRow.new_with_range(0, 10000, 1)
+        self.limit_row.set_title("Space limit (GB)")
+        self.limit_row.set_subtitle("When it is passed, Musiqiya proposes songs to delete; you decide. 0: no limit")
+        self.limit_row.set_value(self.window.settings.space_limit_gb)
+        self.limit_row.connect("notify::value", lambda row, _: self.window.set_space_limit(row.get_value()))
+        summary.add(self.limit_row)
         page.add(summary)
         self.details = Adw.PreferencesGroup()
         page.add(self.details)

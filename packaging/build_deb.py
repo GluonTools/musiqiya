@@ -2,6 +2,7 @@
 
     python3 packaging/build_deb.py           # builds dist/musiqiya_<version>_amd64.deb
     python3 packaging/build_deb.py --check   # builds it, then runs the packaged app on a private display
+    python3 packaging/build_deb.py --with-yt-dlp   # names yt-dlp's version in the package's (for build_apt.py)
     python3 packaging/build_deb.py --check-installed   # the same check on the installed package
 
 GTK, libadwaita and PyGObject are the system's own: apt installs them with the
@@ -21,7 +22,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "packaging")]
+
+from build_apt import full_version  # noqa: E402
 
 NAME = "Musiqiya"
 PACKAGE = "musiqiya"                # also the command
@@ -64,6 +67,11 @@ def version() -> str:
     return re.search(r'^version = "(.+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
 
 
+def yt_dlp_version(lib: Path) -> str:
+    [info] = lib.glob("yt_dlp-*.dist-info")
+    return info.name.removeprefix("yt_dlp-").removesuffix(".dist-info")
+
+
 def bundle(lib: Path) -> None:
     """The app and the Python packages it needs, except those apt provides."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -90,11 +98,12 @@ def write(path: Path, text: str, mode: int = 0o644) -> None:
     path.chmod(mode)
 
 
-def build() -> Path:
+def build(with_yt_dlp: bool = False) -> Path:
     tree = ROOT / "build" / "deb"
     shutil.rmtree(tree, ignore_errors=True)
     home = tree / "usr" / "lib" / PACKAGE
     bundle(home / "lib")
+    package_version = full_version(version(), yt_dlp_version(home / "lib")) if with_yt_dlp else version()
     arrange(home)
 
     # -I: only the system's packages and ours, never what pip left in the user's home
@@ -135,7 +144,7 @@ The packages in /usr/lib/{PACKAGE}/lib keep their own licences, each in its
 
     size = sum(f.stat().st_size for f in tree.rglob("*") if f.is_file() and not f.is_symlink()) // 1024
     write(tree / "DEBIAN" / "control", f"""Package: {PACKAGE}
-Version: {version()}
+Version: {package_version}
 Architecture: {ARCHITECTURE}
 Maintainer: GluonTools <noreply@github.com>
 Installed-Size: {size}
@@ -161,7 +170,7 @@ find /usr/lib/{PACKAGE} -type d -name __pycache__ -prune -exec rm -rf {{}} +
     for path in [tree, *tree.rglob("*")]:       # whatever the umask of who builds it
         if not path.is_symlink():
             path.chmod(0o755 if path.is_dir() or os.access(path, os.X_OK) else 0o644)
-    target = ROOT / "dist" / f"{PACKAGE}_{version()}_{ARCHITECTURE}.deb"
+    target = ROOT / "dist" / f"{PACKAGE}_{package_version}_{ARCHITECTURE}.deb"
     target.parent.mkdir(exist_ok=True)
     subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(tree), str(target)], check=True)
     print(f"{target} ({target.stat().st_size / 1e6:.1f} MB)")
@@ -178,7 +187,7 @@ def check(home: Path) -> None:
     subprocess.run(["/usr/bin/python3", "-I", "-c", code], check=True)
     with tempfile.TemporaryDirectory() as tmp, displays() as (display_env, _notes):
         env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
-        env = toolkit_env("gtk4", {**env, **display_env, "HOME": tmp})
+        env = toolkit_env("gtk4", {**env, **display_env, "HOME": tmp, "MUSIQIYA_NO_UPDATE_CHECK": "1"})
         bus = ["dbus-run-session", "--"] if shutil.which("dbus-run-session") else []
         log = Path(tmp) / "log"
         with log.open("w") as out:
@@ -201,7 +210,7 @@ def main() -> None:
     if "--check-installed" in sys.argv:
         check(Path("/usr/lib") / PACKAGE)
         return
-    target = build()
+    target = build(with_yt_dlp="--with-yt-dlp" in sys.argv)
     if "--check" in sys.argv:
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["dpkg-deb", "-x", str(target), tmp], check=True)

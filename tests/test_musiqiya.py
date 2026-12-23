@@ -13,9 +13,10 @@ from unittest import mock
 import json
 import sqlite3
 
-from musiqiya import browse, carbon, devicelog, filetags, listening, playlists, savings
+from musiqiya import browse, carbon, devicelog, filetags, listening, playlists, rediscover, savings, space, updates
 from musiqiya.library import ALL, ON_DEVICE, ONLINE, Library, Track, format_duration, format_size, storage_report
 from musiqiya.settings import Settings
+from musiqiya.wanted import WantedList
 from musiqiya.youtube import YouTubeError, build_query, is_link, track_from_entry
 
 GUI = "gui" in (os.environ.get("AUTOMATALL_TEST_TIERS") or "").split(",")
@@ -35,6 +36,10 @@ class SandboxTestCase(unittest.TestCase):
         })
         patcher.start()
         self.addCleanup(patcher.stop)
+        # never the network: the tests that need an answer give one
+        network = mock.patch.object(updates, "_fetch", side_effect=OSError("offline"))
+        self.fetch = network.start()
+        self.addCleanup(network.stop)
         self.music = self.tmp / "Music" / "Musiqiya"
         self.music.mkdir(parents=True)
 
@@ -93,6 +98,46 @@ class TestSettings(SandboxTestCase):
         self.assertEqual(Settings.load().audio_format, "mp3")
         path.write_text('{"audio_format": "wav", "future_option": 1}')
         self.assertEqual(Settings.load().audio_format, "mp3")
+
+
+class TestUpdates(SandboxTestCase):
+    def test_versions(self):
+        self.assertTrue(updates.is_newer("0.10.0", "0.9.1") and updates.is_newer("v1.0.0", "0.9.1"))
+        for found in ("0.9.1", "0.9.0", "1.0.0-rc1", "", None, 3, "1.0.0; rm"):
+            self.assertFalse(updates.is_newer(found, "0.9.1"), found)
+
+    def test_only_a_version_is_taken_from_the_answer(self):
+        self.fetch.side_effect = [b'{"tag_name": "v0.3.0"}', b'{"tag_name": "<b>now</b>"}', b"{}", b"[]", b"not json"]
+        self.assertEqual(updates.latest_version(), "0.3.0")
+        for _ in range(4):
+            self.assertRaises(ValueError, updates.latest_version)
+
+    def test_once_a_day(self):
+        day = 24 * 3600
+        with mock.patch.dict(os.environ):
+            os.environ.pop(updates.OFF, None)
+            self.assertEqual([updates.is_due(at, 10 * day) for at in (0, "x", 8 * day, 9.5 * day, 11 * day)],
+                             [True, True, True, False, True])
+            os.environ[updates.OFF] = "1"
+            self.assertFalse(updates.is_due(0, 10 * day))
+
+    def test_with_the_apt_repository_the_system_updates_it(self):
+        self.assertEqual(updates.APT_SOURCE.name, "musiqiya.sources")       # what the README sets up
+        for exists in (True, False):
+            source = self.tmp / "musiqiya.sources"
+            source.touch() if exists else source.unlink()
+            with mock.patch.object(updates, "APT_SOURCE", source):
+                self.assertEqual(updates.from_apt(), exists)
+
+    def test_the_version_is_the_same_everywhere(self):
+        """The app compares __version__ with the release's tag, which is checked against pyproject.toml."""
+        import re
+
+        from musiqiya import __version__
+        root = Path(__file__).resolve().parents[1]
+        for project in (root / "pyproject.toml", root / "mobile" / "pyproject.toml"):
+            found = re.search(r'^version = "(.+)"', project.read_text(), re.M)
+            self.assertEqual(found.group(1), __version__, project)
 
 
 class TestLibrary(SandboxTestCase):
@@ -573,6 +618,167 @@ class TestPhone(SandboxTestCase):
         phone.set_music_folder(str(other))
         self.assertEqual(phone.library.log.music_folder, other)
         self.assertTrue(phone.folder_ready())
+
+
+    def test_stars_tags_and_playlists_are_edited(self):
+        phone = self.make_phone()
+        for name in ("One", "Two", "Three"):
+            silent_mp3(self.music / f"{name}.mp3", seconds=10, title=name)
+        phone.rescan()
+        one, three, two = sorted(phone.tracks(ON_DEVICE), key=lambda t: t.title)
+        self.assertEqual((phone.rate(one, 4), phone.set_tags(one, ["calm", "Calm", "night"])), ("", ""))
+        info = filetags.read(Path(one.path))                    # in the file: it reaches the computer
+        self.assertEqual((info.rating, info.tags), (4, ["calm", "night"]))
+        webm = self.write(self.music / "Raw.webm")
+        phone.rescan()
+        raw = next(t for t in phone.tracks(ON_DEVICE) if t.path == str(webm))
+        self.assertIn("kept on this phone only", phone.rate(raw, 2))
+        self.assertEqual(phone.library.get(raw.id).rating, 2)
+
+        phone.set_view("playlists")
+        evening = phone.create_playlist("Evening")
+        self.assertRaises(FileExistsError, phone.create_playlist, "Evening")
+        for track in (one, two, three):
+            phone.set_in_playlist(evening, track, True)
+        gone = self.music / "Not synced.mp3"
+        phone._change_playlist(evening, [evening.entries[0], gone, *evening.entries[1:]])
+        phone.move_in_playlist(evening, two, -1)                # past the song that is not here
+        phone.move_in_playlist(evening, two, -1)                # already the first
+        self.assertEqual([e.stem for e in playlists.read(evening.path).entries], ["Two", "Not synced", "One", "Three"])
+        phone.set_in_playlist(evening, one, False)
+        self.assertEqual([p.name for p in phone.listen().playlists], ["Evening"])
+        phone.open_list = evening.path
+        self.assertEqual([t.title for t in phone.listen().tracks], ["Two", "Three"])
+        renamed = phone.rename_playlist(evening, "Night")
+        self.assertEqual(phone.listen().playlist, renamed)
+        self.assertTrue(phone.go_up())
+        self.assertFalse(phone.can_go_up())
+        phone.delete_playlist(renamed)
+        self.assertEqual((phone.listen().playlists, len(phone.tracks(ON_DEVICE))), ([], 4))
+
+    def test_a_playlist_that_cannot_be_written_stays_as_it_was(self):
+        phone = self.make_phone()
+        silent_mp3(self.music / "One.mp3", seconds=10, title="One")
+        phone.rescan()
+        playlist = phone.create_playlist("Evening")
+        with mock.patch.object(playlists, "write", side_effect=PermissionError("read-only")):
+            self.assertRaises(OSError, phone.set_in_playlist, playlist, phone.tracks(ON_DEVICE)[0], True)
+        self.assertEqual(playlist.entries, [])
+
+    def test_songs_asked_for_until_they_arrive(self):
+        phone = self.make_phone()
+        phone.ask_for(online("aaaaaaaaaaa", "Wanted"))
+        phone.ask_for(online("aaaaaaaaaaa", "Wanted"))          # once
+        phone.ask_for(online("bbbbbbbbbbb", "Changed my mind"))
+        phone.ask_for(online("bbbbbbbbbbb"), on=False)
+        phone.set_device_name("pixel")                          # the list follows
+        computer = WantedList(self.music, "desk")
+        [asked] = computer.others()["pixel"]
+        self.assertEqual((asked.id, asked.title, asked.duration), ("aaaaaaaaaaa", "Wanted", 200))
+        phone.rescan()
+        self.assertEqual(len(phone.wanted.tracks()), 1)
+        silent_mp3(self.music / "Wanted.mp3", seconds=10, video_id="aaaaaaaaaaa", title="Wanted")
+        phone.rescan()
+        self.assertEqual((phone.wanted.tracks(), computer.others()), ([], {}))
+
+    def test_forgotten_songs_are_mixed_in_after_the_song_chosen(self):
+        phone = self.make_phone()
+        for n in range(6):
+            silent_mp3(self.music / "New" / f"{n}.mp3", seconds=10, title=str(n))
+        silent_mp3(self.music / "Old.mp3", seconds=10, title="Old")
+        phone.rescan()
+        with phone.library.db:
+            phone.library.db.execute("UPDATE tracks SET artist = 'Band'")
+            phone.library.db.execute("UPDATE tracks SET added_at = 1, downloaded_at = 1 WHERE title = 'Old'")
+        tracks = [t for t in sorted(phone.tracks(ON_DEVICE), key=lambda t: t.title) if t.title != "Old"]
+        phone.start(tracks, tracks[1])
+        self.assertEqual(len(phone.queue), 6)                   # off by default
+        phone.settings.mix_forgotten = True
+        self.assertEqual(phone.start(tracks, tracks[1]).title, "1")
+        self.assertEqual([t.title for t in phone.queue], ["0", "1", "2", "3", "4", "Old", "5"])
+        self.assertEqual(phone.start_forgotten().title, "Old")
+
+
+class TestWanted(SandboxTestCase):
+    def test_what_other_devices_write_is_not_trusted(self):
+        folder = self.music / devicelog.FOLDER / "wanted"
+        folder.mkdir(parents=True)
+        items = [{"video": "../../../etc"}, {"video": "--exec=evil"}, "x", {"video": 3}, {},
+                 {"video": "aaaaaaaaaaa", "title": 5, "duration": "long", "at": None, "webpage_url": "file:///etc/passwd"}]
+        (folder / "phone.json").write_text(json.dumps({"tracks": items}))
+        (folder / "tablet.json").write_text('{"tracks": [{"vid')                 # still arriving
+        (folder / "list.json").write_text("[]")
+        (folder / "phone.sync-conflict-20260101-120000-ABC.json").write_text(json.dumps({"tracks": items}))
+        found = WantedList(self.music, "desk").others()
+        self.assertEqual(list(found), ["phone"])
+        # eleven characters of an id's alphabet can only ever be an id: the address is made from it
+        self.assertEqual([(t.id, t.webpage_url) for t in found["phone"]][-1],
+                         ("aaaaaaaaaaa", "https://www.youtube.com/watch?v=aaaaaaaaaaa"))
+        self.assertTrue(all(t.webpage_url.startswith("https://www.youtube.com/watch?v=") for t in found["phone"]))
+        self.assertRaises(ValueError, WantedList(self.music, "desk").add, Track("file:/x.mp3", "Local"))
+
+
+class TestSpace(SandboxTestCase):
+    NOW = 1_000 * 24 * 3600.0
+
+    def propose(self, limit, **changes):
+        report_files = []
+        tracks = []
+        for name, plays, kw in (("Loved", 0, {"rating": 5}), ("Listed", 0, {}), ("New", 0, {"downloaded_at": self.NOW}),
+                                ("Never", 0, {}), ("Seldom", 1, {"last_played": 5.0}), ("Often", 50, {})):
+            path = self.write(self.music / f"{name}.mp3", 100)
+            report_files.append(path)
+            tracks.append(Track(f"file:{path}", name, path=str(path), plays=plays, **{"added_at": 1.0, **kw}))
+        report = storage_report([self.music], {t.path: (t.plays, t.title) for t in tracks})
+        return space.propose(report, tracks, {str(self.music / "Listed.mp3")}, limit, now=self.NOW)
+
+    def test_the_least_played_go_first_and_only_as_many_as_needed(self):
+        names = lambda proposal: [t.title for t, _ in proposal.songs]  # noqa: E731
+        self.assertIsNone(self.propose(0))                      # no limit
+        self.assertIsNone(self.propose(600))                    # not passed
+        self.assertEqual(names(self.propose(599)), ["Never"])
+        self.assertEqual(names(self.propose(450)), ["Never", "Seldom"])
+        proposal = self.propose(10)                             # stars, playlists and new songs are kept
+        self.assertEqual((names(proposal), proposal.freed, proposal.enough), (["Never", "Seldom", "Often"], 300, False))
+
+
+class TestRediscover(SandboxTestCase):
+    NOW = 1_000 * 24 * 3600.0
+    DAY = 24 * 3600
+
+    def song(self, name, **kw) -> Track:
+        path = self.write(self.music / f"{name}.mp3")
+        return Track(f"file:{path}", Path(name).name, path=str(path), **{"added_at": 1.0, **kw})
+
+    def test_what_is_forgotten(self):
+        songs = [self.song("Never"), self.song("Just arrived", added_at=self.NOW - self.DAY),
+                 self.song("Long ago", plays=3, last_played=self.NOW - 240 * self.DAY),
+                 self.song("Lately", plays=1, last_played=self.NOW - 100 * self.DAY),
+                 Track("aaaaaaaaaaa", "Not here", added_at=1.0)]
+        found = rediscover.forgotten(songs, self.NOW)
+        self.assertEqual([t.title for t in found], ["Never", "Long ago"])
+        self.assertEqual(rediscover.how_long(found[0], self.NOW), "You have never listened to it")
+        self.assertEqual(rediscover.how_long(found[1], self.NOW), "You have not listened to it in 7 months")
+        self.assertEqual({t.title for t in rediscover.pick(songs, 5, self.NOW)}, {"Never", "Long ago"})
+
+    def test_only_songs_that_go_with_the_queue_are_mixed_in(self):
+        recent = {"plays": 1, "last_played": self.NOW}
+        queue = [self.song(f"q{n}", artist="Band" if n < 4 else "Other", tags="calm" if n >= 4 else "", **recent)
+                 for n in range(9)]
+        same_artist = self.song("same artist", artist="band")
+        same_tag = self.song("same tag", artist="X", tags="Calm")
+        stranger = self.song("stranger", artist="Y")
+        library = queue + [stranger, same_tag, same_artist]
+        tree = browse.FolderTree([self.music], library)
+        mix = lambda **kw: [t.title for t in rediscover.mix(queue, kw.pop("start", 0), library, tree,  # noqa: E731
+                                                            kw.pop("lists", []), self.NOW)]
+        self.assertEqual(mix(), ["q0", "q1", "q2", "q3", "same artist", "q4", "q5", "q6", "q7", "same tag", "q8"])
+        self.assertEqual(mix(start=6), [f"q{n}" for n in range(9)])     # fewer than four left
+        together = playlists.Playlist(self.music / "L.m3u8", [Path(queue[0].path), Path(queue[1].path),
+                                                              Path(stranger.path)])
+        self.assertNotIn("stranger", mix(lists=[together]))             # the same artist is closer
+        library.remove(same_artist)
+        self.assertIn("stranger", mix(lists=[together]))
 
 
 class TestStandaloneInstall(SandboxTestCase):
@@ -1404,6 +1610,132 @@ class TestWindow(SandboxTestCase):
             result.append(child)
             child = child.get_next_sibling()
         return result
+
+    def test_a_newer_version_is_shown_until_dismissed_or_switched_off(self):
+        self.fetch.side_effect = None
+        self.fetch.return_value = b'{"tag_name": "v99.0.0"}'
+
+        def steps(win):
+            yield from self.wait_for(win.update_notice.get_visible)
+            self.assertIn("99.0.0 is available", win.update_notice.label.get_text())
+            win.check_updates()                                 # already asked today
+            yield 100
+            self.assertEqual(self.fetch.call_count, 1)
+            win.update_notice.dismiss.emit("clicked")
+            self.assertFalse(win.update_notice.get_visible())
+            self.assertEqual(Settings.load().dismissed_version, "99.0.0")
+            self.fetch.return_value = b'{"tag_name": "v99.1.0"}'
+            prefs = win.show_preferences()
+            prefs.check_now.emit("clicked")
+            yield from self.wait_for(lambda: prefs.version_row.get_subtitle() == "Version 99.1.0 is available")
+            self.assertTrue(win.update_notice.get_visible())       # another version: shown again
+            prefs.updates_row.set_active(False)
+            self.assertFalse(win.update_notice.get_visible())
+            win.settings.updates_checked_at = 0
+            win.check_updates()
+            yield 100
+            self.assertEqual(self.fetch.call_count, 2)          # switched off: not asked
+            self.fetch.side_effect = OSError("offline")
+            prefs.check_now.emit("clicked")
+            yield from self.wait_for(lambda: "offline" in prefs.version_row.get_subtitle())
+            prefs.close()
+            yield 50
+        with mock.patch.dict(os.environ):
+            os.environ.pop(updates.OFF, None)
+            self.run_app(steps)
+
+    def test_songs_asked_for_on_the_phone_are_downloaded(self):
+        phone = WantedList(self.music, "phone")
+        phone.add(online("aaaaaaaaaaa", "First"))
+        phone.add(online("bbbbbbbbbbb", "Second"))
+
+        def steps(win):
+            notice = win.wanted_notice
+            self.assertTrue(notice.get_visible())
+            self.assertEqual(notice.label.get_text(), "2 songs were asked for on phone")
+            self.settings.last_download_folder = str(self.tmp / "Elsewhere")    # not synced
+            notice.button.emit("clicked")
+            self.assertFalse(notice.get_visible())                      # on their way
+            yield from self.wait_for(lambda: len(win.library.tracks(ON_DEVICE)) == 2)
+            self.assertEqual({folder for _, folder, _ in self.backend.downloads}, {self.music})
+            self.assertEqual(self.settings.last_download_folder, str(self.tmp / "Elsewhere"))
+            win.rescan()
+            self.assertFalse(notice.get_visible())
+            phone.add(online("ccccccccccc", "Third"))
+            win.rescan()
+            self.assertIn("“Third” was asked for", notice.label.get_text())
+            notice.dismiss.emit("clicked")
+            win.rescan()
+            self.assertFalse(notice.get_visible())
+            self.assertEqual(len(self.backend.downloads), 2)
+        self.run_app(steps)
+
+    def test_over_the_space_limit_songs_go_only_if_agreed(self):
+        for name in ("Loud", "Calm"):
+            path = silent_mp3(self.music / f"{name}.mp3", seconds=5, title=name)
+            os.utime(path, (1, 1))
+        trashed = []
+
+        def trash(path):
+            trashed.append(path)
+            path.unlink()
+
+        def steps(win):
+            with win.library.db:
+                win.library.db.execute("UPDATE tracks SET added_at = 1, downloaded_at = 1")
+                win.library.db.execute("UPDATE tracks SET plays = 3 WHERE title = 'Loud'")
+            self.assertFalse(win.space_notice.get_visible())
+            win.set_space_limit(100_000 / space.GB)
+            yield from self.wait_for(win.space_notice.get_visible)
+            dialog = win.review_space()
+            self.assertEqual([t.title for t in dialog.chosen()], ["Calm"])      # the other one then fits
+            self.assertEqual(trashed, [])
+            dialog.checks[0][0].set_active(False)
+            self.assertFalse(dialog.delete.get_sensitive())
+            dialog.checks[0][0].set_active(True)
+            dialog.delete.emit("clicked")
+            self.assertEqual(trashed, [self.music / "Calm.mp3"])
+            yield from self.wait_for(lambda: not win.space_notice.get_visible())
+            self.assertEqual([t.title for t in win.library.tracks(ON_DEVICE)], ["Loud"])
+        from musiqiya.ui.window import MainWindow
+        with mock.patch.object(MainWindow, "trash", staticmethod(trash)):       # never your trash
+            self.run_app(steps)
+
+    def test_one_notice_at_a_time(self):
+        def steps(win):
+            win.forgotten_notice.show_text("Later")
+            win.wanted_notice.show_text("First")
+            self.assertEqual((win.wanted_notice.get_visible(), win.forgotten_notice.get_visible()), (True, False))
+            win.wanted_notice.dismiss.emit("clicked")
+            self.assertEqual((win.wanted_notice.get_visible(), win.forgotten_notice.get_visible()), (False, True))
+            yield 50
+        self.run_app(steps)
+
+    def test_forgotten_songs_are_pointed_out_once_a_week(self):
+        silent_mp3(self.music / "Old.mp3", seconds=5, title="Old")
+
+        def steps(win):
+            self.assertFalse(win.forgotten_notice.get_visible())        # it just arrived
+            with win.library.db:
+                win.library.db.execute("UPDATE tracks SET added_at = 1, downloaded_at = 1")
+            win.suggest_forgotten()
+            self.assertIn("Remember “Old”", win.forgotten_notice.label.get_text())
+            win.forgotten_notice.button.emit("clicked")
+            yield 50
+            self.assertEqual(win.player.current.title, "Old")
+            win.player.stop()
+            win.suggest_forgotten()
+            self.assertFalse(win.forgotten_notice.get_visible())        # next week
+            win.settings.suggested_at = 0
+            prefs = win.show_preferences()
+            prefs.suggest_row.set_active(False)
+            win.suggest_forgotten()
+            self.assertFalse(win.forgotten_notice.get_visible())
+            prefs.mix_row.set_active(True)
+            self.assertTrue(Settings.load().mix_forgotten)
+            prefs.close()
+            yield 50
+        self.run_app(steps)
 
     def test_storage_views(self):
         self.write(self.music / "Rock" / "Loud.mp3", 3000)

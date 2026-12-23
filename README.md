@@ -22,11 +22,24 @@ open it with your software installer, or in a terminal:
 
 It brings everything it needs, yt-dlp and the JavaScript runtime it uses for
 YouTube (Deno) included, and adds Musiqiya to the app menu (the command is
-`musiqiya`). To update, install the newer file the same way; to remove it,
-`sudo apt remove musiqiya` (your music and library stay).
+`musiqiya`). When there is a newer version, the app says so, with a link:
+install the newer file the same way. To remove it, `sudo apt remove musiqiya`
+(your music and library stay).
 
 YouTube changes often, and yt-dlp with it: if searches or downloads stop
-working, install the latest release.
+working, install the latest release, or let your system do it:
+
+### Updates with the rest of the system
+
+Add Musiqiya's apt repository once, and new versions arrive with your system's
+updates. It is built again whenever yt-dlp has a new version, too.
+
+    sudo mkdir -p /etc/apt/keyrings
+    sudo curl -fsSLo /etc/apt/keyrings/musiqiya.gpg https://gluontools.github.io/musiqiya/musiqiya.gpg
+    sudo curl -fsSLo /etc/apt/sources.list.d/musiqiya.sources https://gluontools.github.io/musiqiya/musiqiya.sources
+    sudo apt update && sudo apt install musiqiya
+
+To stop, delete those two files.
 
 ### Other ways
 
@@ -105,9 +118,28 @@ Musiqiya or send to your music app, or delete (to the trash; the music stays).
 
 In the menu: **Preferences** (music folder, download folder, audio format,
 whether tracks play in Musiqiya or in your music app),
+**Rediscover Songs** (plays what you have not listened to in a long time),
 **Storage** (space used in total, by folder and by file, most listened first,
 each with a button to open it in the file manager), **Listening and Savings**,
 and **Rescan Music Folders**.
+
+## Songs you forgot
+
+Once a week, Musiqiya points out a song you have not played in six months, or
+never since it arrived over a month ago; **Play** starts it, and other
+forgotten ones after it. **Preferences → General → Listening** can turn this
+off, and can also **mix them into what is playing**: one after every four
+songs, chosen among those with the same tags, artist, folders or playlists.
+
+## A space limit
+
+**Preferences → Storage → Space limit** is how much disk the music may take.
+When it is passed, a bar says so: **Review…** lists the songs you play least,
+just enough of them to get below the limit. Nothing is deleted unless you
+agree, and then it goes to the trash (which takes space until you empty it).
+Songs with stars, in playlists, or new or played in the last 30 days are never
+listed. If you sync the music folder, what you delete goes from your other
+devices too.
 
 ## Where things are kept
 
@@ -144,6 +176,10 @@ Each file has a single writer and only grows, so syncing never conflicts.
 Plays from before this existed are written to this device's file the first
 time.
 
+The phone can also ask for songs: its list is in `.musiqiya/wanted/`, and
+Musiqiya on the computer shows it with a **Download** button. They go to the
+music folder, and the next sync takes them to the phone.
+
 ## Savings
 
 Musiqiya's player measures listening time: only the seconds actually heard
@@ -168,6 +204,10 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
 
 ## Good to know
 
+- Once a day, the app asks GitHub for the number of the latest version. It
+  sends nothing about you or your music, and installs nothing. **Preferences →
+  General → Updates** has the switch to turn it off. With the apt repository it
+  does not ask: your system does.
 - Playing in Musiqiya stops when its window closes.
 - Music played in another app without going through Musiqiya is not counted.
 - Without ffmpeg, downloads keep YouTube's audio stream as it is (no MP3, no
@@ -176,24 +216,12 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
 
 ## Roadmap
 
-- **A space limit for the music folder.** Choose how much disk the music may
-  take; when it is reached, Musiqiya proposes deleting the songs you play
-  least, shows the list, and deletes nothing unless you agree. Starred songs
-  and songs in playlists are kept.
-- **Rediscover what you have.** From time to time, point out songs you have
-  not listened to in a long time (or never), and optionally mix into what is
-  playing other songs from your library that match it (same tags, artist or
-  playlist neighbours).
 - **Local recommendations.** From what you listen to most, suggest artists
   and songs you might like to search for online. Worked out on your computer
   from your own library and plays, with no account and nothing sent to a
   service.
-- **More installers.** Windows and macOS; for Linux, an `.rpm`, a PKGBUILD, a
-  Flatpak and ARM computers.
-- **Updates by themselves** (an apt repository, rebuilt when yt-dlp changes)
-  instead of downloading each release.
-- On the phone: see [mobile/README.md](mobile/README.md#not-yet) (searching
-  from the phone, editing stars, tags and playlists, lock-screen controls).
+- **More installers.** Windows and macOS; for Linux, a Flatpak, an `.rpm`, a
+  PKGBUILD and ARM computers.
 
 ## Develop
 
@@ -204,8 +232,20 @@ it. The data figure is solid; electricity and CO₂ are orders of magnitude.
     python3 run_tests.py --packaged build/deb    # the tests, on what was packaged
 
 Releases: set the version in `pyproject.toml`, `mobile/pyproject.toml` and
-`src/musiqiya/__init__.py`, and push the tag `v<version>`
-(`git tag v0.1.1 && git push origin v0.1.1`). The *Release builds* workflow
+`src/musiqiya/__init__.py`, say what is new in `packaging/RELEASE_NOTES.md`, and
+push the tag `v<version>`
+(`git tag v0.2.0 && git push origin v0.2.0`). The *Release builds* workflow
 builds the `.deb` and the Android APK, tests the `.deb` on Ubuntu and Debian,
 and publishes both in one release. About the APK, see
 [mobile/README.md](mobile/README.md).
+
+The *Apt repository* workflow then publishes the `.deb` on GitHub Pages, and
+builds it again when yt-dlp has a new version (it looks once a day). It needs,
+once, **Settings → Pages → Source: GitHub Actions**, and a signing key in the
+secrets:
+
+    gpg --quick-gen-key "Musiqiya apt repository" ed25519 sign never      # no passphrase
+    gpg --armor --export-secret-keys "Musiqiya apt repository" | gh secret set APT_SIGNING_KEY
+
+Keep a copy of the key somewhere safe, out of the repository: with another one,
+everybody would have to add the repository again.

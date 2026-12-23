@@ -2,7 +2,21 @@
  "schema": 1,
  "tool": "footprint-ai",
  "detail": "summary",
- "machines": {},
+ "machines": {
+  "b1fb932843fc": {
+   "through": "2026-12-23T20:06:40.096Z",
+   "digest": "2c2330b1b725fb76",
+   "replies": 27,
+   "models": {
+    "claude-opus-5-6": {
+     "input": 60,
+     "cache_write": 354955,
+     "cache_read": 4644367,
+     "output": 91776
+    }
+   }
+  }
+ },
  "manual": [
   {
    "label": "Claude Code sessions on a second computer, from when the app was in Automatall (only the replies that worked on Musiqiya, sorted by the files they touched)",
@@ -34,27 +48,27 @@
    "source": "https://ourworldindata.org/grapher/carbon-intensity-electricity"
   },
   "tokens": {
-   "input": 543,
-   "cache_write": 838026,
-   "cache_read": 50648156,
-   "output": 384532
+   "input": 603,
+   "cache_write": 1192981,
+   "cache_read": 55292523,
+   "output": 476308
   },
-  "tokens_total": 51871257,
+  "tokens_total": 56962415,
   "low": {
-   "kwh": 0.1962,
-   "kg_co2": 0.0754,
-   "water_l": 0.2568
+   "kwh": 0.2454,
+   "kg_co2": 0.09434,
+   "water_l": 0.3213
   },
   "central": {
-   "kwh": 0.8115,
-   "kg_co2": 0.3119,
-   "water_l": 2.93
+   "kwh": 1.007,
+   "kg_co2": 0.3871,
+   "water_l": 3.635
   },
   "high": {
-   "kwh": 4.762,
-   "kg_co2": 1.831,
-   "water_l": 28.66
+   "kwh": 5.674,
+   "kg_co2": 2.181,
+   "water_l": 34.15
   },
-  "date": "2026-12-22"
+  "date": "2026-12-23"
  }
 }

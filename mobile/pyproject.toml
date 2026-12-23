@@ -1,18 +1,27 @@
 # Musiqiya for Android, built with Flet: see README.md in this folder.
 [project]
 name = "musiqiya-phone"
-version = "0.1.1"
+version = "0.2.0"
 description = "Listen to your Musiqiya music on the phone and share listening statistics with your computers"
 requires-python = ">=3.10"
 dependencies = [
     "flet==1.1.4",
     "flet-audio==1.1.4",
     "flet-permission-handler==1.1.4",
+    "flet-media-controls",          # in media_controls/: lock screen and headphone buttons
     "mutagen>=1.47",
+    "yt-dlp>=2025.11",              # searching; downloading stays on the computer
+    "certifi",                      # Android's Python has no certificates of its own
 ]
 
 [dependency-groups]
 dev = ["flet-cli==1.1.4", "flet-desktop==1.1.4"]
+
+[tool.uv.sources]
+flet-media-controls = { path = "media_controls" }
+
+[tool.flet.dev_packages]            # the same, for `flet build`
+flet-media-controls = "media_controls"
 
 [tool.flet]
 product = "Musiqiya"
@@ -27,6 +36,8 @@ module = "main"
 exclude = ["musiqiya/ui", "musiqiya/app.py", "musiqiya/cli.py", "musiqiya/__pycache__"]
 
 [tool.flet.android]
+split_per_abi = true             # an APK for each kind of processor, not one with both inside
+legacy_packaging = true          # compressed libraries: a much smaller download
 adaptive_icon_background = "#5b2a86"
 
 [tool.flet.android.permission]

@@ -3,14 +3,16 @@
 # Musiqiya on Android
 
 Listen on the phone to the music Musiqiya downloaded on your computer, and see
-one set of statistics for all your devices. This is a first version: it plays
-and counts; searching and downloading stay on the computer for now.
+one set of statistics for all your devices. You can also find songs on the
+phone and have the computer download them.
 
 ## Install on the phone
 
 1. On the phone, open this repository's
    [Releases](https://github.com/GluonTools/musiqiya/releases) page, find
-   the latest **Musiqiya** and download `musiqiya-….apk`.
+   the latest **Musiqiya** and download `musiqiya-…-arm64-v8a.apk`. (Only if
+   Android says it is not compatible, on an old 32-bit phone: the one ending
+   in `armeabi-v7a`.)
 2. Open the downloaded file. Android asks once to allow installing apps from
    your browser (or file manager): allow it, then **Install**.
 3. Start Musiqiya. Under **Settings**, press **Allow access to the music
@@ -47,6 +49,17 @@ found.
   it follow. ⏵ plays everything shown, ⤮ shuffles it. The tag button shows
   only songs with some tags, including the ones inherited from folders (see
   the computer's README).
+- **Long-press a song** to give it stars and tags, and to add it to playlists.
+  **Listen → Playlists** shows them: open one to play, rename or delete it;
+  long-press a song in it to move it. All of it is kept in the music folder, so
+  it reaches the computer with the next sync.
+- **Find** searches YouTube (or takes a link). Tap a song to ask for it: after
+  the next sync, Musiqiya on the computer offers to download it, and the sync
+  after that brings it to the phone.
+- **Lock screen and headphones**: what is playing, with pause, next, previous
+  and seek. Unplugging the headphones pauses.
+- **Settings → Listening** can mix songs you have not played in a long time into
+  what is playing, or play only those.
 - Listening is measured as on the computer: only what you hear counts, and a
   track counts as a play after half of it or four minutes. A song stopped or
   paused midway counts for what was heard, even if Android closes the app
@@ -63,7 +76,12 @@ found.
 The app is written in Python with [Flet](https://flet.dev). `app/musiqiya`
 is a link to `../src/musiqiya`: the phone uses the desktop app's code for the
 library, tags, playlists, statistics and savings, and adds its own screens
-(`src/musiqiya/mobile/`).
+(`src/musiqiya/mobile/`). `media_controls/` is a small Flet extension, in Kotlin,
+for the lock screen and headphones.
+
+Most of an APK is not the app but what runs it: Flutter, Python and their
+libraries (on Linux the system has them already). So there is one APK for each
+kind of processor, with its libraries compressed.
 
     cd mobile
     uv run flet build apk --arch arm64-v8a      # the APK lands in build/apk/
@@ -77,7 +95,7 @@ with USB debugging with `adb install build/apk/*.apk`.
 The workflow `.github/workflows/release.yml` builds the APK on GitHub and
 publishes it, next to the computer's package, when a tag is pushed:
 
-    git tag v0.1.1 && git push origin v0.1.1
+    git tag v0.2.0 && git push origin v0.2.0
 
 Android installs an update only when it is signed with the same key as the
 installed app. Create a key once and store it in the secrets (for GluonTools
@@ -95,8 +113,7 @@ repository.
 
 ## Not yet
 
-- Searching and downloading on the phone. YouTube now needs a JavaScript
-  runtime to download, which is hard to fit in an Android app; the plan is a
-  "download later" list the computer downloads at the next sync.
-- Stars, tags and playlists can be seen but not edited on the phone.
-- Lock-screen and headphone controls.
+- Downloading on the phone itself: YouTube needs a JavaScript runtime for it,
+  which is hard to fit in an Android app. The computer does it (see **Find**).
+- A space limit, and pointing out forgotten songs once a week, as on the
+  computer.

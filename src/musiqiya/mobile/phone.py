@@ -11,14 +11,16 @@ import os
 import sys
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import browse, carbon, devicelog, savings
+from .. import browse, carbon, devicelog, filetags, playlists, rediscover, savings
 from ..browse import FOLDER_SORTS, TRACK_SORTS, FolderEntry, FolderTree
 from ..library import ALL, ON_DEVICE, Library, Track
 from ..listening import ListenClock, counts_as_play
+from ..playlists import Playlist
 from ..settings import Settings
+from ..wanted import WantedList
 
 ANDROID_STORAGE = Path("/storage/emulated/0")
 RESTART_AFTER_S = 3.0      # "previous" restarts the track when this much of it was played
@@ -100,6 +102,8 @@ class ListenView:
     tracks: list[Track]
     contexts: dict[str, str]                # track id -> its folder, when filtering below a folder
     filtering: bool
+    playlists: list[Playlist] = field(default_factory=list)   # the playlists view, at its top
+    playlist: Playlist | None = None        # the playlist open
 
 
 @dataclass
@@ -121,6 +125,9 @@ class Phone:
         self.queue: list[Track] = []
         self.index = -1
         self.tree = FolderTree([], [])
+        self.wanted = WantedList(settings.music_folder, settings.device)
+        self.playlists: list[Playlist] = []
+        self.open_list: Path | None = None  # the playlist open in the playlists view
         self.which = ON_DEVICE             # Tracks view: on this phone, or all
         self.selected_tags: list[str] = []
         self.position = 0.0
@@ -165,11 +172,17 @@ class Phone:
         report = ScanReport([(f, f.is_dir() and os.access(f, os.R_OK | os.X_OK)) for f in folders],
                             0, self.folder_ready())
         try:
-            self.library.scan(folders)
+            moves = self.library.scan(folders)
             self.library.import_logs()
+            self.playlists = playlists.find(folders)
+            playlists.apply_moves(self.playlists, moves, self.tracks_by_path())
             report.files = sum(1 for _ in iter_audio_files(folders))
         except Exception as e:   # shown to the user rather than lost
             report.error = f"{type(e).__name__}: {e}"
+        try:      # the songs asked for that arrived
+            self.wanted.remove(*[t.id for t in self.wanted.tracks() if self.on_phone(t.id)])
+        except OSError:
+            pass      # the folder cannot be written now: next time
         self.last_report = report
         return report
 
@@ -180,11 +193,13 @@ class Phone:
         self.settings.music_folder = str(Path(folder).expanduser())
         self.settings.save()
         self.library.attach_log(self.settings.device_log())
+        self.wanted = WantedList(self.music_folder, self.settings.device)
 
     def set_device_name(self, name: str) -> str:
         name = devicelog.safe_name(name)
         if self.library.log is not None:
             self.library.log.rename(name)
+        self.wanted.rename(name)
         self.settings.device_name = name
         self.settings.save()
         self.library.import_logs()
@@ -194,7 +209,7 @@ class Phone:
 
     @property
     def view(self) -> str:
-        return self.settings.listen_view if self.settings.listen_view in ("folders", "tracks") else "folders"
+        return self.settings.listen_view if self.settings.listen_view in ("folders", "tracks", "playlists") else "folders"
 
     def set_view(self, view: str) -> None:
         self.settings.listen_view = view
@@ -227,11 +242,16 @@ class Phone:
         self.settings.save()
 
     def can_go_up(self) -> bool:
+        if self.view == "playlists":
+            return self.open_list is not None
         return self.view == "folders" and len(self.tree.crumbs(self.folder)) > 1
 
     def go_up(self) -> bool:
         if not self.can_go_up():
             return False
+        if self.view == "playlists":
+            self.open_list = None
+            return True
         self.open_folder(self.tree.crumbs(self.folder)[-2][1])
         return True
 
@@ -254,6 +274,14 @@ class Phone:
         reverse, mode = self.settings.sort_reversed, self.settings.tag_mode
         filtering = bool(text or self.selected_tags)
         match = lambda t: not text or text in f"{t.title} {t.artist} {t.album} {t.tags}".lower()  # noqa: E731
+        if self.view == "playlists":
+            playlist = next((p for p in self.playlists if p.path == self.open_list), None)
+            if playlist is None:
+                self.open_list = None
+                shown = [p for p in self.playlists if text in p.name.lower()]
+                return ListenView([], [], [], {}, bool(text), playlists=shown)
+            tracks = [t for t in self.playlist_tracks(playlist) if match(t)]
+            return ListenView([], [], tracks, {}, bool(text), playlist=playlist)
         if self.view == "tracks":
             tracks = self.tree.filter(self.library.tracks(self.which, text), self.selected_tags, mode)
             return ListenView([], [], browse.sort_tracks(tracks, self.sort, reverse), {}, filtering)
@@ -289,18 +317,116 @@ class Phone:
         tracks = browse.shuffled(tracks) if shuffle else tracks
         return self.start(tracks, tracks[0])
 
+    # ----- stars, tags and playlists -----
+
+    def rate(self, track: Track, stars: int) -> str:
+        self.library.set_rating(track.id, stars)
+        return self._write_file(track, rating=stars)
+
+    def set_tags(self, track: Track, tags: list[str]) -> str:
+        tags = filetags.split_tags(filetags.join_tags(tags))
+        self.library.set_tags(track.id, tags)
+        return self._write_file(track, tags=tags)
+
+    def _write_file(self, track: Track, **changes) -> str:
+        """Into the file, which carries them to the other devices. Returns what went wrong, if anything."""
+        try:
+            filetags.write(Path(track.path), **changes)
+            self.library.file_written(track.id)
+        except filetags.UnsupportedFile as e:
+            return f"{e}: kept on this phone only"
+        except Exception as e:  # noqa: BLE001  (mutagen raises many kinds)
+            return f"Could not write to the file: {e}"
+        return ""
+
+    def tracks_by_path(self) -> dict[str, Track]:
+        return {t.path: t for t in self.library.tracks(ON_DEVICE)}
+
+    def playlist_tracks(self, playlist: Playlist) -> list[Track]:
+        """Its songs that are on this phone, in order."""
+        here = self.tracks_by_path()
+        return [here[str(e)] for e in playlist.entries if str(e) in here]
+
+    def create_playlist(self, name: str) -> Playlist:
+        """Raises ValueError or OSError, with a message to show."""
+        playlist = playlists.create(self.music_folder, name)
+        self.playlists = sorted(self.playlists + [playlist], key=lambda p: (p.name.lower(), str(p.path)))
+        return playlist
+
+    def _change_playlist(self, playlist: Playlist, entries: list[Path]) -> None:
+        """What is on the screen changes only once it is written."""
+        playlists.write(Playlist(playlist.path, entries), self.tracks_by_path())
+        playlist.entries = entries
+
+    def set_in_playlist(self, playlist: Playlist, track: Track, on: bool) -> None:
+        path = Path(track.path)
+        if on != (path in playlist.entries):
+            self._change_playlist(playlist, playlist.entries + [path] if on
+                                  else [e for e in playlist.entries if e != path])
+
+    def move_in_playlist(self, playlist: Playlist, track: Track, delta: int) -> None:
+        """Before or after its neighbour among the songs on this phone (others stay where they are)."""
+        here = [t.path for t in self.playlist_tracks(playlist)]
+        index = here.index(track.path)
+        if not 0 <= index + delta < len(here):
+            return
+        entries = list(playlist.entries)
+        a, b = entries.index(Path(track.path)), entries.index(Path(here[index + delta]))
+        entries[a], entries[b] = entries[b], entries[a]
+        self._change_playlist(playlist, entries)
+
+    def rename_playlist(self, playlist: Playlist, name: str) -> Playlist:
+        renamed = playlists.rename(playlist, name)
+        self.playlists = sorted([renamed if p is playlist else p for p in self.playlists],
+                                key=lambda p: (p.name.lower(), str(p.path)))
+        if self.open_list == playlist.path:
+            self.open_list = renamed.path
+        return renamed
+
+    def delete_playlist(self, playlist: Playlist) -> None:
+        """The playlist only: the music stays."""
+        playlist.path.unlink(missing_ok=True)
+        self.playlists = [p for p in self.playlists if p is not playlist]
+        self.open_list = None
+
+    # ----- asking the computer for songs -----
+
+    def on_phone(self, track_id: str) -> bool:
+        track = self.library.get(track_id)
+        return track is not None and track.on_device
+
+    def ask_for(self, track: Track, on: bool = True) -> None:
+        """The computer downloads it once the music folder is synced. Raises OSError if the list can't be written."""
+        if on:
+            self.wanted.add(track)
+        else:
+            self.wanted.remove(track.id)
+
     # ----- playing -----
+
+    def mix_in(self) -> None:
+        """Forgotten songs among the ones coming next, if Settings says so."""
+        if self.settings.mix_forgotten and self.current is not None:
+            tracks = self.library.tracks(ON_DEVICE)
+            self.queue = rediscover.mix(self.queue, self.index, tracks,
+                                        FolderTree(self.settings.music_folders(), tracks), self.playlists)
+
+    def start_forgotten(self) -> Track | None:
+        tracks = rediscover.pick(self.library.tracks(ON_DEVICE), 50)
+        return self.start(tracks, tracks[0], mix=False) if tracks else None
 
     @property
     def current(self) -> Track | None:
         return self.queue[self.index] if 0 <= self.index < len(self.queue) else None
 
-    def start(self, tracks: list[Track], track: Track) -> Track | None:
+    def start(self, tracks: list[Track], track: Track, mix: bool = True) -> Track | None:
         """Play `track`; the tracks after it in `tracks` (those on the phone) follow."""
         self.finish()
         self.queue = [t for t in tracks if t.on_device]
         ids = [t.id for t in self.queue]
         self.index = ids.index(track.id) if track.id in ids else -1
+        if mix:
+            self.mix_in()
         return self._load()
 
     def report(self, position: float, playing: bool) -> None:
