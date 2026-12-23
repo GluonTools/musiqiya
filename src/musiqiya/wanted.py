@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from .devicelog import FOLDER, safe_name
+from .devicelog import FOLDER, is_conflict_copy, safe_name
 from .library import Track
 
 _VIDEO = re.compile(r"[\w-]{11}", re.ASCII)
@@ -76,7 +76,7 @@ class WantedList:
             return {}
         found = {}
         for path in sorted(self.folder.glob("*.json")):
-            if path != self.path and ".sync-conflict-" not in path.name:
+            if path != self.path and not is_conflict_copy(path):
                 tracks = _read(path)
                 if tracks:
                     found[path.stem] = tracks

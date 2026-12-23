@@ -422,6 +422,7 @@ class TestDevices(SandboxTestCase):
                            "video": "abcdefghijk", "title": "Song"})
         (folder / "tablet.jsonl").write_text(line + "\n" + line[:20])       # the last line is still arriving
         (folder / "tablet.sync-conflict-20260101-120000-ABC.jsonl").write_text(line + "\n")
+        (folder / "tablet_My Phone_conflicted_copy.jsonl").write_text(line + "\n")     # Sync Master's
         self.phone.import_logs()
         self.assertEqual(self.phone.device_totals(), [("tablet", 60, 1)])
         (folder / "tablet.jsonl").write_text(line + "\n" + line + "\n")
@@ -709,6 +710,7 @@ class TestWanted(SandboxTestCase):
         (folder / "tablet.json").write_text('{"tracks": [{"vid')                 # still arriving
         (folder / "list.json").write_text("[]")
         (folder / "phone.sync-conflict-20260101-120000-ABC.json").write_text(json.dumps({"tracks": items}))
+        (folder / "phone_Pixel_conflicted_copy.json").write_text(json.dumps({"tracks": items}))
         found = WantedList(self.music, "desk").others()
         self.assertEqual(list(found), ["phone"])
         # eleven characters of an id's alphabet can only ever be an id: the address is made from it

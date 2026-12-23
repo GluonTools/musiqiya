@@ -41,6 +41,12 @@ def safe_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", name.strip()).strip("-.")[:60] or "device"
 
 
+def is_conflict_copy(path: Path) -> bool:
+    """A clashing copy kept by a sync tool, not another device's file: Syncthing's
+    "name.sync-conflict-….ext" or Sync Master's "name_<device>_conflicted_copy.ext"."""
+    return ".sync-conflict-" in path.name or path.stem.endswith("_conflicted_copy")
+
+
 @dataclass
 class LogFile:
     device: str
@@ -100,8 +106,7 @@ class DeviceLog:
         logs = []
         for path in sorted(self.folder.glob(f"*{SUFFIX}")):
             device = path.name[: -len(SUFFIX)]
-            # Syncthing keeps clashing copies as "name.sync-conflict-…": they are not another device
-            if device != self.device and ".sync-conflict-" not in device and path.is_file():
+            if device != self.device and not is_conflict_copy(path) and path.is_file():
                 logs.append(LogFile(device, path))
         return logs
 
