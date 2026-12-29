@@ -562,6 +562,101 @@ class TestPhone(SandboxTestCase):
         self.assertTrue(phone.folder_readable())
         self.assertFalse(phone.folder_ready())
 
+    def test_whether_it_can_write_is_tried_not_asked(self):
+        from musiqiya.mobile.phone import NO_ACCESS
+        phone = self.make_phone()
+        song = silent_mp3(self.music / "Song.mp3", seconds=10)
+        phone.rescan()
+        self.assertTrue(phone.folder_ready())
+        self.assertFalse((self.music / devicelog.FOLDER / ".write-test").exists())
+        with mock.patch("os.access", return_value=True):    # what Android answers without "All files access"
+            os.chmod(song, 0o444)                           # a song another app put there
+            self.addCleanup(os.chmod, song, 0o644)
+            self.assertFalse(phone.folder_ready())
+            track = phone.tracks(ON_DEVICE)[0]
+            self.assertEqual(phone.rate(track, 4), NO_ACCESS)
+
+    def test_opening_folders_does_not_ask_the_disk_again(self):
+        phone = self.make_phone()
+        for n in range(5):
+            silent_mp3(self.music / "Album" / f"{n}.mp3", seconds=10, title=str(n))
+        self.assertTrue(phone.rescan().changed)
+        self.assertFalse(phone.rescan().changed)
+        with mock.patch("os.path.isfile", side_effect=AssertionError("asked the disk")), \
+                mock.patch.object(browse, "read_folder_tags", side_effect=AssertionError("asked the disk")):
+            phone.open_folder(self.music / "Album")
+            self.assertEqual(len(phone.everything(phone.listen())), 5)
+            tree = phone.tree
+            phone.open_folder(self.music)
+            phone.listen()
+            self.assertIs(phone.tree, tree)                 # nothing changed: not built again
+        phone.library.record_play(phone.tracks(ON_DEVICE)[0].id)
+        phone.listen()
+        self.assertIsNot(phone.tree, tree)
+        (self.music / "Album" / "3.mp3").unlink()
+        self.assertTrue(phone.rescan().changed)
+        self.assertEqual(len(phone.everything(phone.listen())), 4)
+
+    def test_moving_songs_and_folders(self):
+        phone = self.make_phone()
+        silent_mp3(self.music / "Rock" / "Loud.mp3", seconds=30, title="Loud")
+        silent_mp3(self.music / "Folk" / "Calm.mp3", seconds=30, title="Calm", video_id="aaaaaaaaaaa")
+        phone.rescan()
+        phone.set_folder_tags(self.music / "Rock", ["energy"])
+        by_title = lambda: {t.title: t for t in phone.tracks(ON_DEVICE)}  # noqa: E731
+        phone.library.record_listen(by_title()["Loud"].id, 30, counted=True)
+        playlist = phone.create_playlist("Mix")
+        for track in by_title().values():
+            phone.set_in_playlist(playlist, track, True)
+        phone.start(list(by_title().values()), by_title()["Loud"])
+        self.assertEqual([name for name, _ in phone.destinations(self.music / "Rock" / "Loud.mp3")],
+                         ["Musiqiya", "Musiqiya / Folk"])
+        phone.move(self.music / "Rock" / "Loud.mp3", phone.new_folder(self.music / "Rock", "Live"))
+        phone.move(self.music / "Rock", self.music / "Folk")
+        loud = self.music / "Folk" / "Rock" / "Live" / "Loud.mp3"
+        self.assertTrue(loud.is_file())
+        self.assertEqual((by_title()["Loud"].path, by_title()["Loud"].plays), (str(loud), 1))
+        self.assertEqual((phone.current.path, phone.current.id), (str(loud), f"file:{loud}"))
+        self.assertEqual({p.name for p in playlist.entries}, {"Loud.mp3", "Calm.mp3"})
+        self.assertIn(loud, playlists.read(playlist.path).entries)
+        self.assertEqual(phone.folder_tags, {self.music / "Folk" / "Rock": ["energy"]})
+        self.assertFalse(phone.rescan().changed)                    # the scan sees nothing left to do
+        with self.assertRaises(ValueError):
+            phone.move(self.music / "Folk", self.music / "Folk" / "Rock")
+        silent_mp3(self.music / "Calm.mp3", seconds=30, title="Another")
+        with self.assertRaises(FileExistsError):
+            phone.move(self.music / "Folk" / "Calm.mp3", self.music)
+        self.assertTrue((self.music / "Folk" / "Calm.mp3").exists())
+
+    def test_deleting_songs_and_folders(self):
+        phone = self.make_phone()
+        phone.settings.extra_folders.append(str(self.music.parent))
+        for name, video in (("a", "aaaaaaaaaaa"), ("b", None), ("c", None)):
+            silent_mp3(self.music / "Album" / f"{name}.mp3", seconds=30, title=name, video_id=video)
+        silent_mp3(self.music / "Album 2" / "d.mp3", seconds=30, title="d")      # not inside "Album"
+        (self.music / "Album" / "cover.jpg").write_bytes(b"x")
+        phone.rescan()
+        phone.listen()
+        self.assertEqual(phone.contents(self.music / "Album"), (3, 1))
+        tracks = sorted(phone.tracks(ON_DEVICE), key=lambda t: t.title)
+        phone.start(tracks, tracks[1])
+        self.assertFalse(phone.delete(Path(tracks[0].path)))        # before the one playing
+        self.assertEqual(phone.current.title, "b")
+        self.assertFalse(phone.library.get("aaaaaaaaaaa").on_device)        # it can be downloaded again
+        self.assertTrue(phone.delete(Path(tracks[1].path)))
+        self.assertEqual(phone.resume_queue().title, "c")
+        self.assertTrue(phone.delete(self.music / "Album"))
+        self.assertFalse((self.music / "Album").exists())
+        self.assertEqual(phone.resume_queue().title, "d")
+        self.assertEqual([t.title for t in phone.tracks(ON_DEVICE)], ["d"])
+        self.assertFalse(phone.rescan().changed)
+        outside = self.tmp / "outside.mp3"
+        outside.write_bytes(b"x")
+        for kept in (self.music, self.music.parent, outside, self.music / ".." / ".." / "outside.mp3"):
+            with self.assertRaises(ValueError):
+                phone.delete(kept)
+        self.assertTrue(outside.exists() and self.music.is_dir())
+
     def test_diagnosis_lists_what_the_app_sees(self):
         phone = self.make_phone()
         silent_mp3(self.music / "Song.mp3", seconds=10)
@@ -599,7 +694,7 @@ class TestPhone(SandboxTestCase):
         self.assertEqual(phone.start_many(phone.everything(shown)).title, "Kilometro")
         self.assertEqual(len(phone.queue), 3)
         phone.stop()
-        browse.write_folder_tags(self.music / "Rock", ["energy"])
+        phone.set_folder_tags(self.music / "Rock", ["energy"])
         phone.toggle_tag("energy", True)
         shown = phone.listen()
         self.assertEqual(([t.title for t in shown.tracks], shown.contexts),

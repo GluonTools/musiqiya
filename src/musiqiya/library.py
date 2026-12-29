@@ -15,11 +15,12 @@ Only the GTK main thread touches the database.
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
@@ -90,6 +91,7 @@ class Track:
     tags: str = ""
     file_mtime: float | None = None
     downloaded_bytes: int | None = None
+    here: bool | None = field(default=None, compare=False, repr=False)   # whether the file is there, if known
 
     @property
     def video_id(self) -> str | None:
@@ -97,6 +99,8 @@ class Track:
 
     @property
     def on_device(self) -> bool:
+        if self.here is not None:
+            return self.here
         return bool(self.path) and os.path.isfile(self.path)
 
     @property
@@ -161,8 +165,54 @@ def iter_audio_files(folders: Iterable[Path]) -> Iterable[Path]:
                     yield path
 
 
+def move_file(old: Path, new: Path) -> None:
+    """Rename; copy only to another disk. (shutil.move also copies when renaming is refused, and
+    would leave two copies when deleting the first is refused too.)"""
+    try:
+        os.rename(old, new)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        shutil.move(old, new)
+
+
+@dataclass
+class Disk:
+    """What `read_disk` found in the music folders."""
+    files: dict[str, float] = field(default_factory=dict)                  # music file -> when it changed
+    infos: dict[str, filetags.FileInfo] = field(default_factory=dict)      # the new and changed ones, read
+    others: list[Path] = field(default_factory=list)                       # every other file (playlists, folder tags…)
+
+
+def read_disk(folders: Iterable[Path], known: dict[str, float | None]) -> Disk:
+    """Look through the folders once, reading the files that are not as in `known`
+    (`Library.known_files`). It does not touch the library: it can run on another thread."""
+    disk = Disk()
+    for folder in folders:
+        if not Path(folder).is_dir():
+            continue
+        for root, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in names:
+                path = Path(root) / name
+                if not is_audio(path) or name.startswith("."):
+                    disk.others.append(path)
+                    continue
+                try:
+                    mtime = path.stat().st_mtime
+                except OSError:
+                    continue
+                disk.files[str(path)] = mtime
+                if known.get(str(path)) != mtime:
+                    disk.infos[str(path)] = filetags.read(path)
+    return disk
+
+
 class Library:
-    def __init__(self, db_path: Path | None = None):
+    def __init__(self, db_path: Path | None = None, trust_paths: bool = False):
+        """`trust_paths`: take the last scan's word for which files are there, instead of
+        asking the disk about each song each time (slow on a phone's shared storage)."""
+        self.trust_paths = trust_paths
         self.log: DeviceLog | None = None
         self.db_path = db_path or paths.data_dir() / "library.sqlite3"
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -183,13 +233,19 @@ class Library:
 
     def get(self, track_id: str) -> Track | None:
         row = self.db.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
-        return Track(**row) if row else None
+        return self._track(row) if row else None
+
+    def _track(self, row) -> Track:
+        track = Track(**row)
+        if self.trust_paths:
+            track.here = bool(track.path)
+        return track
 
     def tracks(self, which: str = ALL, text: str = "") -> list[Track]:
         """Tracks for the Library view, most listened first."""
         rows = self.db.execute("SELECT * FROM tracks ORDER BY plays DESC, COALESCE(last_played, 0) DESC, "
                                "COALESCE(downloaded_at, added_at) DESC, title COLLATE NOCASE").fetchall()
-        result = [Track(**row) for row in rows]
+        result = [self._track(row) for row in rows]
         if which == ON_DEVICE:
             result = [t for t in result if t.on_device]
         elif which == ONLINE:
@@ -287,12 +343,50 @@ class Library:
         if new.exists():
             raise FileExistsError(f"{new.name} is already in that folder")
         new.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(old, new)
+        move_file(old, new)
         new_id = f"file:{new}" if track_id.startswith("file:") else track_id
         with self.db:
             self.db.execute("UPDATE tracks SET id = ?, path = ? WHERE id = ?", (new_id, str(new), track_id))
             self.db.execute("UPDATE plays SET track_id = ? WHERE track_id = ?", (new_id, track_id))
         return old, new
+
+    def move_folder(self, old: Path, new: Path) -> dict[Path, Path]:
+        """Move a folder with all its songs; returns {old path: new path} of the songs."""
+        if new == old:
+            return {}
+        if old in new.parents:
+            raise ValueError("A folder cannot go inside itself")
+        if new.exists():
+            raise FileExistsError(f"There is already a “{new.name}” in that folder")
+        move_file(old, new)
+        moves = {}
+        with self.db:
+            for track_id, path in self._below(old):
+                target = new / path.relative_to(old)
+                new_id = f"file:{target}" if track_id.startswith("file:") else track_id
+                self.db.execute("UPDATE tracks SET id = ?, path = ? WHERE id = ?", (new_id, str(target), track_id))
+                self.db.execute("UPDATE plays SET track_id = ? WHERE track_id = ?", (new_id, track_id))
+                moves[path] = target
+        return moves
+
+    def forget_files(self, path: Path) -> None:
+        """The song or folder at `path` was deleted. As a scan does: a download stays as an online
+        track (it can be downloaded again), local music is forgotten."""
+        with self.db:
+            for track_id, _ in self._below(path):
+                self._forget_file(track_id)
+
+    def _forget_file(self, track_id: str) -> None:
+        if track_id.startswith("file:"):
+            self.db.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
+        else:
+            self.db.execute("UPDATE tracks SET path = NULL WHERE id = ?", (track_id,))
+
+    def _below(self, path: Path) -> list[tuple[str, Path]]:
+        """(id, file) of the song at `path`, or of every song in it if it is a folder."""
+        rows = self.db.execute("SELECT id, path FROM tracks WHERE path IS NOT NULL").fetchall()
+        return [(row["id"], Path(row["path"])) for row in rows
+                if row["path"] == str(path) or row["path"].startswith(f"{path}{os.sep}")]
 
     def play_history(self) -> list[tuple[str, float, int | None]]:
         """Every listen: (track id, when, seconds). Short listens (not counted as plays) included."""
@@ -334,7 +428,12 @@ class Library:
 
     # ----- keeping in step with the disk -----
 
-    def scan(self, folders: Iterable[Path]) -> dict[Path, Path]:
+    def known_files(self) -> dict[str, float | None]:
+        """Song file -> when it had changed last, as the library knows it (for `read_disk`)."""
+        return {row["path"]: row["file_mtime"] for row in
+                self.db.execute("SELECT path, file_mtime FROM tracks WHERE path IS NOT NULL")}
+
+    def scan(self, folders: Iterable[Path], disk: Disk | None = None) -> dict[Path, Path]:
         """Bring the library in step with the files in `folders`.
 
         New files are added; files whose tags changed are read again. A file that
@@ -343,25 +442,26 @@ class Library:
         stars and tags. A deleted download stays as an online track (it can be
         downloaded again); a deleted local-only file is forgotten.
 
-        Returns the moves it found, {old path: new path}, to repair playlists.
+        `disk` is what `read_disk` found, if it was done before. Returns the moves
+        it found, {old path: new path}, to repair playlists.
         """
+        if disk is None:
+            disk = read_disk(folders, self.known_files())
         rows = self.db.execute("SELECT * FROM tracks WHERE path IS NOT NULL").fetchall()
         by_path = {row["path"]: Track(**row) for row in rows}
-        missing = {t.id: t for t in by_path.values() if not os.path.isfile(t.path)}
+        missing = {t.id: t for t in by_path.values() if t.path not in disk.files and not os.path.isfile(t.path)}
         moves: dict[Path, Path] = {}
         now = time.time()
         with self.db:
-            for path in iter_audio_files(folders):
-                try:
-                    mtime = path.stat().st_mtime
-                except OSError:
+            for name, mtime in disk.files.items():
+                path = Path(name)
+                known = by_path.get(name)
+                if known is not None and known.file_mtime == mtime:
                     continue
-                known = by_path.get(str(path))
+                info = disk.infos.get(name) or filetags.read(path)
                 if known is not None:
-                    if known.file_mtime != mtime:
-                        self._update_from_file(known.id, filetags.read(path), mtime)
+                    self._update_from_file(known.id, info, mtime)
                     continue
-                info = filetags.read(path)
                 moved = self._moved_here(missing, path, info)
                 if moved is not None:
                     del missing[moved.id]
@@ -388,10 +488,7 @@ class Library:
                     (track_id, info.title or path.stem, info.artist or path.parent.name, info.album, info.duration,
                      url, str(path), now, mtime, info.rating, filetags.join_tags(info.tags), mtime))
             for track in missing.values():
-                if track.id.startswith("file:"):
-                    self.db.execute("DELETE FROM tracks WHERE id = ?", (track.id,))
-                else:
-                    self.db.execute("UPDATE tracks SET path = NULL WHERE id = ?", (track.id,))
+                self._forget_file(track.id)
         return moves
 
     @staticmethod

@@ -16,12 +16,13 @@ from .. import browse, filetags, savings, youtube
 from ..browse import ALL_TAGS, ANY_TAG, FOLDER_SORTS, SORTS, TRACK_SORTS, FolderEntry
 from ..library import ALL, ON_DEVICE, Library, Track, format_duration
 from ..playlists import Playlist
-from .phone import ListenView, Phone, load_settings, on_android, setup_storage
+from .phone import NO_ACCESS, ListenView, Phone, explain, load_settings, on_android, setup_storage
 
 FILTERS = {ON_DEVICE: "On this phone", ALL: "All"}
 POLL_S = 1.0           # how often the player is asked where it is
 LOAD_WAIT_S = 5.0      # how long a new track may take to load before playing it anyway
 CALL_WAIT_S = 4.0      # how long a call to the player may take
+ROWS = 200             # songs drawn at once: thousands of rows take long to draw; "Show more" adds as many
 LISTEN, FIND, STATISTICS, SETTINGS = range(4)      # the tabs
 
 
@@ -60,6 +61,10 @@ class PhoneApp:
             on_loaded=self._on_loaded,
         )
         self.controls = media_controls(self._on_media_action)
+        self.scanning = self.scan_again = False
+        self.report = None             # the last scan's
+        self.rows = ROWS               # how many songs of the list are drawn
+        self.rows_for = None           # the list that is about: another one starts from ROWS again
         self.found: list[Track] = []   # the last search's results
         self.search_token = 0
         self._build()
@@ -76,10 +81,8 @@ class PhoneApp:
 
         # Listen
         self.view_button = ft.SegmentedButton(
-            segments=[ft.Segment(value="folders", label=ft.Text("Folders"), icon=ft.Icon(ft.Icons.FOLDER_OUTLINED)),
-                      ft.Segment(value="tracks", label=ft.Text("Tracks"), icon=ft.Icon(ft.Icons.LIST)),
-                      ft.Segment(value="playlists", label=ft.Text("Playlists"),
-                                 icon=ft.Icon(ft.Icons.QUEUE_MUSIC))],
+            segments=[ft.Segment(value=key, label=ft.Text(label, max_lines=1))      # with icons they do not fit
+                      for key, label in (("folders", "Folders"), ("tracks", "Tracks"), ("playlists", "Playlists"))],
             selected=[self.phone.view], on_change=self._on_view, show_selected_icon=False)
         self.sort_menu = ft.PopupMenuButton(icon=ft.Icons.SORT, tooltip="Sort", items=[])
         self.tags_button = ft.IconButton(ft.Icons.LABEL_OUTLINE, tooltip="Tags", on_click=self._open_tags)
@@ -103,11 +106,19 @@ class PhoneApp:
         self.chips = ft.Row([], wrap=True, spacing=6, visible=False)
         self.empty = ft.Text("", text_align=ft.TextAlign.CENTER, color=ft.Colors.ON_SURFACE_VARIANT)
         self.list = ft.ListView(expand=True, spacing=0)
+        self.scan_bar = ft.ProgressBar(visible=False, height=2)
+        self.access_banner = ft.Container(
+            visible=False, bgcolor=ft.Colors.ERROR_CONTAINER, border_radius=8,
+            padding=ft.Padding.only(left=12, right=4),
+            content=ft.Row([ft.Text("Stars, tags and plays cannot be saved in your music folder yet.", size=13,
+                                    color=ft.Colors.ON_ERROR_CONTAINER, expand=True),
+                            ft.TextButton("Allow", on_click=self._ask_access)]))
         listen = ft.Column([
+            self.access_banner,
             ft.Row([ft.Container(self.view_button, expand=True), self.sort_menu, self.tags_button]),
             ft.Row([self.search]),
             ft.Row([self.crumbs, self.filter_box, self.list_box, self.play_all_button, self.shuffle_button]),
-            self.chips, self.empty, self.list], expand=True, spacing=6)
+            self.scan_bar, self.chips, self.empty, self.list], expand=True, spacing=6)
 
         # Find
         self.find_field = ft.TextField(hint_text="Song, artist or YouTube link", prefix_icon=ft.Icons.SEARCH,
@@ -172,7 +183,8 @@ class PhoneApp:
             visible=False, padding=ft.Padding.only(left=12, right=12, top=6),
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             content=ft.Column([
-                ft.Row([ft.Column([self.now_title, self.now_artist], spacing=0, expand=True),
+                ft.Row([ft.Container(ft.Column([self.now_title, self.now_artist], spacing=0), expand=True,
+                                     on_click=self._edit_current, on_long_press=self._edit_current),
                         ft.IconButton(ft.Icons.SKIP_PREVIOUS, on_click=self._previous),
                         self.play_button,
                         ft.IconButton(ft.Icons.SKIP_NEXT, on_click=self._next),
@@ -191,40 +203,46 @@ class PhoneApp:
             ft.NavigationBarDestination(icon=ft.Icons.SETTINGS_OUTLINED, selected_icon=ft.Icons.SETTINGS,
                                         label="Settings"),
         ])
-        # Inside a subfolder a placeholder screen sits under this one, so that Android's Back
-        # (and the ← it adds to the bar) asks us first: we go up a folder instead of leaving.
+        # One screen only: inside a folder it cannot be popped (see _sync_back), so Android's Back
+        # closes what is open over it (a dialog, a sheet) or else asks us, and we go up a folder.
+        # Never put a second one under it: Flet hides a popped screen for good, leaving the other.
+        self.back_button = ft.IconButton(ft.Icons.ARROW_BACK, tooltip="Up", on_click=self._go_up)
         self.main_view = ft.View(route="/", appbar=self.appbar, navigation_bar=self.nav, padding=0,
+                                 on_confirm_pop=self._on_back,
                                  controls=[ft.SafeArea(ft.Column([self.body, self.player], expand=True,
                                                                   spacing=0), expand=True)])
-        self.under_view = ft.View(route="/up")
         page.views.clear()
         page.views.append(self.main_view)
-        page.on_view_pop = self._on_view_pop
         page.update()
 
     def _sync_back(self) -> None:
-        wanted = self.tab == LISTEN and self.phone.can_go_up()
-        has = len(self.page.views) > 1
-        if wanted and not has:
-            self.page.views.insert(0, self.under_view)
-        elif has and not wanted:
-            self.page.views[:] = [self.main_view]
+        up = self.tab == LISTEN and self.phone.can_go_up()
+        self.main_view.can_pop = not up
+        self.appbar.leading = self.back_button if up else None
 
-    async def _on_view_pop(self, e=None) -> None:
+    async def _on_back(self, e=None) -> None:
+        """Android's Back, when nothing is open over the screen."""
+        up = self.tab == LISTEN and self.phone.can_go_up()
+        await self.main_view.confirm_pop(not up)        # not up: leave the app
+        if up:
+            await self._go_up()
+
+    async def _go_up(self, e=None) -> None:
         if self.phone.go_up():
             await self._refresh_list()
-        else:
-            self._sync_back()
-            self.page.update()
 
     # ----- start -----
 
     async def start(self) -> None:
         self.watcher = asyncio.create_task(self._watch())
-        self._check_access()
-        if not self.phone.folder_ready() and on_android():
-            await self._ask_access()      # asks once; the Settings tab keeps the button
-        await self._rescan()
+        self.scan_bar.visible = True
+        await self._refresh_list()        # what the last scan found, at once
+        if not self._check_access() and on_android() and not self.phone.settings.asked_access:
+            self.phone.settings.asked_access = True      # by itself only once; the banner stays
+            self.phone.settings.save()
+            await self._ask_access()
+        else:
+            await self._rescan()
 
     def _check_access(self) -> bool:
         """Whether this phone's plays can be written; says what is missing otherwise."""
@@ -234,7 +252,7 @@ class PhoneApp:
         except OSError:
             pass
         ready = self.phone.folder_ready()
-        self.access_button.visible = not ready and on_android()
+        self.access_button.visible = self.access_banner.visible = not ready and on_android()
         if ready:
             self.access_note.value = ""
         elif self.phone.folder_readable():
@@ -258,6 +276,9 @@ class PhoneApp:
         except Exception as error:
             self._tell(f"Could not ask for access: {error}")
         await self._back_from_settings()
+        if not self.phone.folder_ready():
+            self._tell("Not allowed yet. In Android's Settings, look for “All files access” (under Apps, "
+                       "Special app access) and turn on Musiqiya.")
 
     async def _back_from_settings(self) -> None:
         if self._check_access():
@@ -281,7 +302,10 @@ class PhoneApp:
         self.page.update()
 
     def _tell(self, message: str) -> None:
-        self.page.show_dialog(ft.SnackBar(ft.Text(message), duration=ft.Duration(seconds=8)))
+        allow = message == NO_ACCESS and on_android()
+        self.page.show_dialog(ft.SnackBar(ft.Text(message), duration=ft.Duration(seconds=8), persist=False,
+                                          action="Allow" if allow else None,
+                                          on_action=self._ask_access if allow else None))
 
     # ----- tabs -----
 
@@ -304,7 +328,27 @@ class PhoneApp:
     # ----- Listen -----
 
     async def _rescan(self, e=None) -> None:
-        report = self.phone.rescan()
+        """Look for changes on another thread: the app can be used meanwhile."""
+        if self.scanning:
+            self.scan_again = True
+            return
+        self.scanning = self.scan_bar.visible = True
+        self.page.update()
+        first = self.report is None
+        try:
+            while True:
+                self.scan_again = False
+                edits, folders = self.phone.edits, self.phone.settings.music_folders()
+                found = await asyncio.to_thread(self.phone.look, folders, self.phone.library.known_files())
+                if edits == self.phone.edits and not self.scan_again:
+                    break                # else something was changed here meanwhile: look again
+            report = self.phone.take_in(found)
+        except Exception as error:
+            self._tell(f"Looking for music failed: {error}")
+            return
+        finally:
+            self.scanning = self.scan_bar.visible = False
+            self.page.update()
         self.report = report
         looked = "\n".join(f"{folder}{'' if readable else '  (cannot be read)'}" for folder, readable in report.folders)
         self.scan_note.value = f"{report.files} music file{'s' if report.files != 1 else ''} found in:\n{looked}"
@@ -312,7 +356,8 @@ class PhoneApp:
             self._tell(f"Looking for music failed: {report.error}")
         elif e is not None:
             self._tell(f"{report.files} music file{'s' if report.files != 1 else ''} found")
-        await self._refresh_list()
+        if first or report.changed:
+            await self._refresh_list()
         if self.tab == STATISTICS:
             self._fill_stats()
             self.page.update()
@@ -418,25 +463,87 @@ class PhoneApp:
                                             padding=16), show_drag_handle=True)
         self.page.show_dialog(sheet)
 
-    async def _edit_folder_tags(self, entry: FolderEntry) -> None:
-        field = ft.TextField(value="; ".join(browse.read_folder_tags(entry.path)), autofocus=True,
-                             hint_text="Tags, separated by ;")
+    async def _edit_folder(self, entry: FolderEntry) -> None:
+        """Long-pressing a folder: its tags, moving it, deleting it."""
+        field = ft.TextField(label="Tags, separated by ;", value="; ".join(browse.read_folder_tags(entry.path)),
+                             dense=True, expand=True)
 
         async def save(e):
-            try:
-                browse.write_folder_tags(entry.path, filetags.split_tags(field.value or ""))
-            except OSError as error:
-                self._tell(f"Could not save the folder's tags: {error}")
             self.page.pop_dialog()
-            await self._refresh_list()
+            await self._try(lambda: self.phone.set_folder_tags(entry.path, filetags.split_tags(field.value or "")))
+        self._sheet([
+            ft.Text(entry.name, theme_style=ft.TextThemeStyle.TITLE_MEDIUM, max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS),
+            ft.Row([field, ft.FilledButton("Save", on_click=save)]),
+            ft.Text("Every song in this folder and its subfolders gets these tags too.", size=12,
+                    color=ft.Colors.ON_SURFACE_VARIANT),
+            self._file_buttons(entry.path, entry.name)])
+
+    # ----- moving and deleting -----
+
+    def _sheet(self, controls: list[ft.Control]) -> None:
+        self.page.show_dialog(ft.BottomSheet(
+            ft.Container(ft.Column(controls, scroll=ft.ScrollMode.AUTO, tight=True), padding=16),
+            show_drag_handle=True, draggable=True, scrollable=True,       # some room above it, to tap and close it
+            size_constraints=ft.BoxConstraints(max_height=(self.page.height or 800) * 0.7)))
+
+    def _file_buttons(self, path: Path, name: str) -> ft.Row:
+        async def move(e):
+            self.page.pop_dialog()
+            self._choose_folder(path, name)
+
+        async def delete(e):
+            self.page.pop_dialog()
+            self._confirm_delete(path, name)
+        return ft.Row([ft.TextButton("Move…", icon=ft.Icons.DRIVE_FILE_MOVE_OUTLINED, on_click=move),
+                       ft.TextButton("Delete…", icon=ft.Icons.DELETE_OUTLINE, on_click=delete)])
+
+    def _choose_folder(self, path: Path, name: str) -> None:
+        def go(folder: Path):
+            async def handler(e):
+                self.page.pop_dialog()
+                await self._try(lambda: self.phone.move(path, folder))
+            return handler
+
+        async def new(e):
+            self.page.pop_dialog()
+            self._ask_name(f"New folder in “{path.parent.name}”", "", "Move there",
+                           lambda text: self.phone.move(path, self.phone.new_folder(path.parent, text)))
+        self._sheet([
+            ft.Text(f"Move “{name}” to", theme_style=ft.TextThemeStyle.TITLE_MEDIUM, max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS),
+            ft.ListTile(title=ft.Text("New folder…"), leading=ft.Icon(ft.Icons.CREATE_NEW_FOLDER_OUTLINED),
+                        dense=True, on_click=new),
+            *[ft.ListTile(title=ft.Text(label), leading=ft.Icon(ft.Icons.FOLDER, color=ft.Colors.PRIMARY),
+                          dense=True, on_click=go(folder)) for label, folder in self.phone.destinations(path)]])
+
+    def _confirm_delete(self, path: Path, name: str) -> None:
+        what = ""
+        if path.is_dir():
+            songs, others = self.phone.contents(path)
+            what = f"{songs} song{'s' if songs != 1 else ''}"
+            what += f" and {others} other file{'s' if others != 1 else ''}. " if others else ". "
+
+        async def delete(e):
+            self.page.pop_dialog()
+            playing, gone = self.playing, False
+
+            def change():
+                nonlocal gone
+                gone = self.phone.delete(path)
+            await self._try(change)
+            if gone:         # what was playing: go on with the next one, or stay quiet if it was paused
+                if not playing:
+                    self.phone.stop()
+                await self._load(self.phone.resume_queue())
 
         async def cancel(e):
             self.page.pop_dialog()
         self.page.show_dialog(ft.AlertDialog(
-            title=ft.Text(f"Tags for “{entry.name}”"),
-            content=ft.Column([ft.Text("Every song in this folder and its subfolders gets these tags too.",
-                                       size=13), field], tight=True),
-            actions=[ft.TextButton("Cancel", on_click=cancel), ft.FilledButton("Save", on_click=save)]))
+            title=ft.Text(f"Delete “{name}”?"),
+            content=ft.Text(f"{what}It cannot be undone on this phone, and the next sync takes it off your other "
+                            "devices too."),
+            actions=[ft.TextButton("Cancel", on_click=cancel), ft.FilledButton("Delete", on_click=delete)]))
 
     # ----- the list -----
 
@@ -461,9 +568,16 @@ class PhoneApp:
         self.play_all_button.disabled = not everything
         self.shuffle_button.disabled = len(everything) < 2
         current = self.phone.current
-        self.list.controls = ([self._playlist_row(p) for p in shown.playlists] + [self._folder_row(f) for f in shown.folders] +
+        about = (self.phone.view, self.phone.folder, self.phone.open_list, self.phone.which, self.phone.sort,
+                 self.phone.settings.sort_reversed, self.search.value, tuple(self.phone.selected_tags))
+        if about != self.rows_for:
+            self.rows, self.rows_for = ROWS, about
+        self.list.controls = ([self._playlist_row(p) for p in shown.playlists] +
+                              [self._folder_row(f) for f in shown.folders] +
                               [self._row(t, current is not None and t.id == current.id, shown.contexts.get(t.id))
-                               for t in shown.tracks])
+                               for t in shown.tracks[:self.rows]])
+        if (more := len(shown.tracks) - self.rows) > 0:
+            self.list.controls.append(ft.TextButton(f"Show more ({more} left)", on_click=self._show_more))
         self._sync_back()
         if shown.folders or shown.tracks or shown.playlists:
             self.empty.value = ""
@@ -472,14 +586,20 @@ class PhoneApp:
         elif lists_view:
             self.empty.value = ("None of its songs are on this phone yet. Long-press a song to add it to a playlist."
                                 if shown.playlist else "No playlists yet.")
+        elif self.report is None:
+            self.empty.value = "Looking for music…"
         else:
-            report = getattr(self, "report", None)
+            report = self.report
             unreadable = [str(f) for f, ok in report.folders if not ok] if report else []
             self.empty.value = (
                 f"Cannot read {', '.join(unreadable)}: allow access in Settings." if unreadable and report.files == 0
                 else f"No music found yet in {self.phone.music_folder.parent}. Copy or sync your computer's "
                      "Musiqiya folder there.")
         self.page.update()
+
+    async def _show_more(self, e=None) -> None:
+        self.rows += ROWS
+        await self._refresh_list()
 
     def _folder_row(self, entry: FolderEntry) -> ft.ListTile:
         details = [f"{entry.songs} song{'s' if entry.songs != 1 else ''}"]
@@ -494,14 +614,14 @@ class PhoneApp:
         async def play_it(e, entry=entry):
             await self._load(self.phone.start_many(self.phone.below(entry.path)))
 
-        async def tags(e, entry=entry):
-            await self._edit_folder_tags(entry)
+        async def edit(e, entry=entry):
+            await self._edit_folder(entry)
         return ft.ListTile(
             title=ft.Text(entry.name, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             subtitle=ft.Text(" · ".join(details), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             leading=ft.Icon(ft.Icons.FOLDER, color=ft.Colors.PRIMARY),
             trailing=ft.IconButton(ft.Icons.PLAY_ARROW, tooltip="Play all of it", on_click=play_it),
-            dense=True, on_click=open_it, on_long_press=tags)
+            dense=True, on_click=open_it, on_long_press=edit)
 
     def _row(self, track: Track, now_playing: bool, context: str | None = None) -> ft.ListTile:
         details = [track.artist, format_duration(track.duration)]
@@ -549,6 +669,11 @@ class PhoneApp:
 
     # ----- stars, tags and playlists -----
 
+    async def _edit_current(self, e=None) -> None:
+        """Pressing what is playing, in the bar at the bottom."""
+        if self.phone.current is not None:
+            await self._edit_track(self.phone.current)
+
     async def _edit_track(self, track: Track) -> None:
         """Long-pressing a song: everything about it that can be changed."""
         track = self.phone.library.get(track.id) or track
@@ -590,7 +715,7 @@ class PhoneApp:
             ft.Text("Playlists", theme_style=ft.TextThemeStyle.TITLE_SMALL)]
 
         opened = self.shown.playlist
-        if opened is not None:
+        if opened is not None and Path(track.path) in opened.entries:
             def move(delta: int):
                 async def handler(e):
                     await self._try(lambda: self.phone.move_in_playlist(opened, track, delta))
@@ -612,16 +737,17 @@ class PhoneApp:
             self.page.pop_dialog()
             await self._new_playlist(track=track)
         controls.append(ft.TextButton("New playlist", icon=ft.Icons.ADD, on_click=new))
-        self.page.show_dialog(ft.BottomSheet(
-            ft.Container(ft.Column(controls, scroll=ft.ScrollMode.AUTO, tight=True), padding=16),
-            show_drag_handle=True, scrollable=True))
+        controls += [ft.Text("File", theme_style=ft.TextThemeStyle.TITLE_SMALL),
+                     self._file_buttons(Path(track.path), track.title)]
+        self._sheet(controls)
 
     async def _try(self, change) -> bool:
         """Do `change` and show the result; say what went wrong instead if it fails."""
         try:
             change()
         except (OSError, ValueError) as error:
-            self._tell(str(error))
+            self._tell(explain(error))
+            await self._refresh_list()       # it may be done in part
             return False
         await self._refresh_list()
         return True
@@ -767,7 +893,7 @@ class PhoneApp:
             self.audio.update()
             try:      # playing before the new file is ready could start the previous one again
                 await asyncio.wait_for(self.loaded.wait(), LOAD_WAIT_S)
-            except TimeoutError:
+            except asyncio.TimeoutError:      # not the built-in one before Python 3.11
                 self.phone.trace(f"not loaded after {LOAD_WAIT_S:.0f} s, playing anyway")
             if token != self.load_token:
                 return

@@ -45,6 +45,7 @@ class Settings:
     folder_sort: str = "name"
     sort_reversed: bool = False
     listen_folder: str = ""            # the folder last browsed; empty: the top
+    asked_access: bool = False         # the phone's "All files access" page was opened once by itself
     tag_mode: str = "all"              # several tags: songs with all of them, or with "any"
 
     @property

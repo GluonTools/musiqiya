@@ -100,7 +100,9 @@ class Listing:
 class FolderTree:
     """The music folders as folders of songs, built from the library (no disk walk)."""
 
-    def __init__(self, roots: Iterable[Path], tracks: Iterable[Track]):
+    def __init__(self, roots: Iterable[Path], tracks: Iterable[Track],
+                 folder_tags: dict[Path, list[str]] | None = None):
+        """`folder_tags`: the tags given to folders, if already read (else they are read now)."""
         self.roots = [Path(r) for r in roots]
         self.direct: dict[Path, list[Track]] = {}      # folder -> songs right in it
         self.children: dict[Path, set[Path]] = {}      # folder -> subfolders holding songs
@@ -124,7 +126,7 @@ class FolderTree:
                 self.children.setdefault(folder.parent, set()).add(folder)
                 folder = folder.parent
         for folder, entry in self.entries.items():
-            entry.tags = read_folder_tags(folder)
+            entry.tags = read_folder_tags(folder) if folder_tags is None else folder_tags.get(folder, [])
 
     def root_of(self, path: Path) -> Path | None:
         candidates = [r for r in self.roots if r == path or r in path.parents]

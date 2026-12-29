@@ -6,8 +6,10 @@ stars and tags in the files, `.m3u8` playlists, and listening logs in
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
+import shutil
 import sys
 import time
 from collections import deque
@@ -16,7 +18,7 @@ from pathlib import Path
 
 from .. import browse, carbon, devicelog, filetags, playlists, rediscover, savings
 from ..browse import FOLDER_SORTS, TRACK_SORTS, FolderEntry, FolderTree
-from ..library import ALL, ON_DEVICE, Library, Track
+from ..library import ALL, ON_DEVICE, Disk, Library, Track, read_disk
 from ..listening import ListenClock, counts_as_play
 from ..playlists import Playlist
 from ..settings import Settings
@@ -29,6 +31,8 @@ END_SLACK_S = 1.5          # a track stopped this close to its end has ended
 PENDING_FILE = "listening-now.json"
 TRACE_FILE = "player-trace.txt"
 TRACE_LINES = 60
+WRITE_TEST = ".write-test"
+NO_ACCESS = "Android does not let Musiqiya change files in this folder: it needs “All files access”."
 
 
 def on_android(env=os.environ) -> bool:
@@ -63,12 +67,38 @@ def load_settings(env=os.environ) -> Settings:
     return settings
 
 
+def is_no_access(error: BaseException | None) -> bool:
+    """Whether Android refused it (mutagen wraps the system's error in its own)."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, OSError) and error.errno in (errno.EACCES, errno.EPERM):
+            return True
+        inner = error.args[0] if error.args and isinstance(error.args[0], BaseException) else None
+        error = inner or error.__cause__ or error.__context__
+    return False
+
+
+def explain(error: BaseException) -> str:
+    return NO_ACCESS if is_no_access(error) else str(error)
+
+
 @dataclass
 class ScanReport:
     folders: list[tuple[Path, bool]]   # each folder looked in, and whether it could be read
     files: int                         # audio files found
-    writable: bool                     # whether this phone's plays can be written for the others
+    writable: bool                     # whether songs, and this phone's plays, can be written
     error: str = ""
+    changed: bool = True               # whether anything is different from before
+
+
+@dataclass
+class Found:
+    """What `Phone.look` found: all the slow reading, done without the library."""
+    disk: Disk
+    playlists: list[Playlist]
+    folder_tags: dict[Path, list[str]]
+    folders: list[tuple[Path, bool]]
 
 
 def android_version() -> str:
@@ -121,7 +151,12 @@ class Phone:
     def __init__(self, settings: Settings, library: Library):
         self.settings = settings
         self.library = library
+        self.library.trust_paths = True    # asking Android about each file, each time, is slow
         self.library.attach_log(settings.device_log())
+        self.edits = 0                     # grows with each change to the files made here
+        self.folder_tags: dict[Path, list[str]] | None = None      # as last read; None: not yet
+        self._tree_key = None
+        self._by_path: dict[str, Track] = {}
         self.queue: list[Track] = []
         self.index = -1
         self.tree = FolderTree([], [])
@@ -149,8 +184,28 @@ class Phone:
         return self.music_folder.is_dir() and os.access(self.music_folder, os.R_OK | os.X_OK)
 
     def folder_ready(self) -> bool:
-        """Readable and writable: the phone's own plays can be shared."""
-        return self.folder_readable() and os.access(self.music_folder, os.W_OK)
+        """Readable, and writable for real: Android can say yes when only asked (os.access),
+        and then refuse to write this phone's plays or a song's stars. So try both."""
+        if not self.folder_readable():
+            return False
+        test = self.music_folder / devicelog.FOLDER / WRITE_TEST
+        there = test.parent.is_dir()
+        try:
+            test.parent.mkdir(exist_ok=True)
+            test.write_text("")
+            test.unlink()
+            if not there:
+                test.parent.rmdir()
+        except OSError:
+            return False
+        song = self.library.db.execute("SELECT path FROM tracks WHERE path IS NOT NULL LIMIT 1").fetchone()
+        if song is not None:
+            try:
+                with open(song["path"], "r+b"):      # nothing is written
+                    pass
+            except OSError as error:
+                return not is_no_access(error)       # e.g. the song is gone: that says nothing
+        return True
 
     def diagnose(self) -> list[str]:
         lines = [f"Android: {android_version()}"]
@@ -167,16 +222,30 @@ class Phone:
 
     def rescan(self) -> ScanReport:
         """Pick up music copied or synced to the phone, and the other devices' plays."""
-        from ..library import iter_audio_files
-        folders = self.settings.music_folders()
-        report = ScanReport([(f, f.is_dir() and os.access(f, os.R_OK | os.X_OK)) for f in folders],
-                            0, self.folder_ready())
+        return self.take_in(self.look(self.settings.music_folders(), self.library.known_files()))
+
+    @staticmethod
+    def look(folders: list[Path], known: dict[str, float | None]) -> Found:
+        """The slow part of a rescan, which grows with the music: run it on another thread."""
+        disk = read_disk(folders, known)
+        lists = [playlists.read(p) for p in disk.others
+                 if p.suffix.lower() in playlists.PLAYLIST_EXTENSIONS and not p.name.startswith(".")]
+        return Found(disk, sorted(lists, key=lambda p: (p.name.lower(), str(p.path))),
+                     {p.parent: browse.read_folder_tags(p.parent) for p in disk.others
+                      if p.name == browse.FOLDER_FILE},
+                     [(f, f.is_dir() and os.access(f, os.R_OK | os.X_OK)) for f in folders])
+
+    def take_in(self, found: Found) -> ScanReport:
+        """The rest of a rescan: what was found, into the library."""
+        report = ScanReport(found.folders, len(found.disk.files), self.folder_ready())
+        before = self.library.db.total_changes, self.folder_tags, self.playlists
         try:
-            moves = self.library.scan(folders)
+            moves = self.library.scan([f for f, _ in found.folders], found.disk)
             self.library.import_logs()
-            self.playlists = playlists.find(folders)
+            self.playlists, self.folder_tags = found.playlists, found.folder_tags
             playlists.apply_moves(self.playlists, moves, self.tracks_by_path())
-            report.files = sum(1 for _ in iter_audio_files(folders))
+            report.changed = before != (self.library.db.total_changes, self.folder_tags, self.playlists)
+            self.edits += report.changed
         except Exception as e:   # shown to the user rather than lost
             report.error = f"{type(e).__name__}: {e}"
         try:      # the songs asked for that arrived
@@ -192,6 +261,7 @@ class Phone:
     def set_music_folder(self, folder: str) -> None:
         self.settings.music_folder = str(Path(folder).expanduser())
         self.settings.save()
+        self.edits += 1
         self.library.attach_log(self.settings.device_log())
         self.wanted = WantedList(self.music_folder, self.settings.device)
 
@@ -267,9 +337,19 @@ class Phone:
     def available_tags(self) -> tuple[list[str], list[str]]:
         return self.tree.available_tags(self.library.tracks(ALL))
 
+    def update_tree(self) -> None:
+        """The folders, built again only when something in the library or their tags changed."""
+        folders = self.settings.music_folders()
+        key = (folders, self.library.db.total_changes, self.edits)
+        if key != self._tree_key:
+            tracks = self.library.tracks(ON_DEVICE)
+            self.tree = FolderTree(folders, tracks, self.folder_tags)
+            self._by_path = {t.path: t for t in tracks}
+            self._tree_key = key
+
     def listen(self, text: str = "") -> ListenView:
         """The Listen screen's contents for the current view, folder, sort, text and tags."""
-        self.tree = FolderTree(self.settings.music_folders(), self.library.tracks(ON_DEVICE))
+        self.update_tree()
         text = text.strip().lower()
         reverse, mode = self.settings.sort_reversed, self.settings.tag_mode
         filtering = bool(text or self.selected_tags)
@@ -330,17 +410,110 @@ class Phone:
 
     def _write_file(self, track: Track, **changes) -> str:
         """Into the file, which carries them to the other devices. Returns what went wrong, if anything."""
+        self.edits += 1
         try:
             filetags.write(Path(track.path), **changes)
             self.library.file_written(track.id)
         except filetags.UnsupportedFile as e:
             return f"{e}: kept on this phone only"
         except Exception as e:  # noqa: BLE001  (mutagen raises many kinds)
-            return f"Could not write to the file: {e}"
+            return NO_ACCESS if is_no_access(e) else f"Could not write to the file: {e}"
         return ""
 
+    def set_folder_tags(self, folder: Path, tags: list[str]) -> None:
+        self.edits += 1
+        browse.write_folder_tags(folder, tags)
+        self.folder_tags = {**(self.folder_tags or {}), folder: browse.read_folder_tags(folder)}
+
+    # ----- moving and deleting -----
+
+    def _check_inside(self, path: Path) -> None:
+        """Only what is in the music folders, and never one of those folders themselves."""
+        folders = self.settings.music_folders()
+        if not any(f in path.parents for f in folders) or ".." in path.parts or path.is_symlink():
+            raise ValueError(f"{path.name} is not in the music folders")
+        if path == self.music_folder or path in self.music_folder.parents:
+            raise ValueError(f"“{path.name}” is where Musiqiya keeps its playlists and statistics: it has to stay")
+
+    def destinations(self, moving: Path) -> list[tuple[str, Path]]:
+        """(name, folder) of the folders `moving` can go to, as a tree read from top to bottom."""
+        self.update_tree()
+        roots = self.settings.music_folders()
+        folders = {f for f in [*self.tree.entries, *roots, self.music_folder]
+                   if f != moving and moving not in f.parents and f != moving.parent and f.is_dir()}
+
+        def name(folder: Path) -> str:
+            root = next((r for r in roots if r == folder or r in folder.parents), folder)
+            return " / ".join((root.name, *folder.relative_to(root).parts))
+        return sorted(((name(f), f) for f in folders), key=lambda d: browse.natural_key(d[0]))
+
+    def new_folder(self, parent: Path, name: str) -> Path:
+        name = playlists.safe_name(name)
+        if not name:
+            raise ValueError("Give the folder a name")
+        folder = parent / name
+        self._check_inside(folder)
+        folder.mkdir(exist_ok=True)
+        return folder
+
+    def move(self, path: Path, into: Path) -> None:
+        """Move a song or a folder; playlists and what is playing follow it."""
+        self._check_inside(path)
+        self.edits += 1
+        if path.is_dir():
+            moves = self.library.move_folder(path, into / path.name)
+        else:
+            track = self.tracks_by_path().get(str(path))
+            if track is None:
+                raise FileNotFoundError(f"{path.name} is not there any more")
+            moves = dict([self.library.move(track.id, into)])
+        for track in self.queue:
+            target = moves.get(Path(track.path)) if track.path else None
+            if target is not None:
+                track.id = f"file:{target}" if track.id.startswith("file:") else track.id
+                track.path = str(target)
+        if self.folder_tags:
+            target = into / path.name
+            self.folder_tags = {target / f.relative_to(path) if f == path or path in f.parents else f: tags
+                                for f, tags in self.folder_tags.items()}
+        playlists.apply_moves(self.playlists, moves, self.tracks_by_path())
+
+    def contents(self, folder: Path) -> tuple[int, int]:
+        """(songs, other files) in a folder and its subfolders: what deleting it would delete."""
+        songs = len(self.tree.below(folder))
+        return songs, max(0, sum(len(files) for _, _, files in os.walk(folder)) - songs)
+
+    def delete(self, path: Path) -> bool:
+        """Delete a song or a folder for good. True if what was playing went with it: the song
+        that follows is then the one to load (see `resume_queue`)."""
+        self._check_inside(path)
+        self.edits += 1
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        finally:      # a folder may be deleted only in part
+            gone = {p for t in [*self.tracks_by_path().values(), *self.queue]
+                    if (p := t.path) and (Path(p) == path or path in Path(p).parents) and not os.path.exists(p)}
+            playing = self.current is not None and self.current.path in gone
+            if playing:
+                self.finish()
+            self.index -= sum(1 for t in self.queue[:max(self.index, 0)] if t.path in gone)
+            self.queue = [t for t in self.queue if t.path not in gone]
+            for file in gone:
+                self.library.forget_files(Path(file))
+        return playing
+
+    def resume_queue(self) -> Track | None:
+        """Load what the queue is at, after the song playing was deleted."""
+        if self.current is None:
+            self.queue, self.index = [], -1
+        return self._load()
+
     def tracks_by_path(self) -> dict[str, Track]:
-        return {t.path: t for t in self.library.tracks(ON_DEVICE)}
+        self.update_tree()
+        return self._by_path
 
     def playlist_tracks(self, playlist: Playlist) -> list[Track]:
         """Its songs that are on this phone, in order."""
@@ -349,12 +522,14 @@ class Phone:
 
     def create_playlist(self, name: str) -> Playlist:
         """Raises ValueError or OSError, with a message to show."""
+        self.edits += 1
         playlist = playlists.create(self.music_folder, name)
         self.playlists = sorted(self.playlists + [playlist], key=lambda p: (p.name.lower(), str(p.path)))
         return playlist
 
     def _change_playlist(self, playlist: Playlist, entries: list[Path]) -> None:
         """What is on the screen changes only once it is written."""
+        self.edits += 1
         playlists.write(Playlist(playlist.path, entries), self.tracks_by_path())
         playlist.entries = entries
 
@@ -376,6 +551,7 @@ class Phone:
         self._change_playlist(playlist, entries)
 
     def rename_playlist(self, playlist: Playlist, name: str) -> Playlist:
+        self.edits += 1
         renamed = playlists.rename(playlist, name)
         self.playlists = sorted([renamed if p is playlist else p for p in self.playlists],
                                 key=lambda p: (p.name.lower(), str(p.path)))
@@ -385,6 +561,7 @@ class Phone:
 
     def delete_playlist(self, playlist: Playlist) -> None:
         """The playlist only: the music stays."""
+        self.edits += 1
         playlist.path.unlink(missing_ok=True)
         self.playlists = [p for p in self.playlists if p is not playlist]
         self.open_list = None

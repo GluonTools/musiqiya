@@ -121,7 +121,7 @@ class TestPlayerScreen(unittest.IsolatedAsyncioTestCase):
                       Library(self.tmp / "phone.sqlite3"))
         self.addCleanup(phone.library.close)
         with mock.patch.object(view.fta, "Audio", lambda **handlers: FakeAudio(**fake, **handlers)):
-            app = view.PhoneApp(mock.MagicMock(), phone)
+            app = view.PhoneApp(mock.MagicMock(height=800), phone)
         app.audio.lengths = {"1 First": 6.0, "2 Second": 5.0, "3 Third": 4.0}
         phone.rescan()
         phone.listen()                                  # what the Listen screen shows
@@ -231,6 +231,68 @@ class TestPlayerScreen(unittest.IsolatedAsyncioTestCase):
         phone.set_view("playlists")
         await app._refresh_list()
         self.assertEqual(app.list.controls[0].subtitle.value, "1 song")
+
+    async def test_back_goes_up_a_folder_and_never_leaves_an_empty_screen(self):
+        app, phone = await self.make_app()
+        app.main_view.confirm_pop = mock.AsyncMock()
+        await app._refresh_list()
+        self.assertTrue(app.main_view.can_pop)                   # at the top, Back leaves the app
+        await app._open_folder(self.music / "Album")
+        self.assertEqual((app.main_view.can_pop, app.appbar.leading), (False, app.back_button))
+        await app._on_back()
+        app.main_view.confirm_pop.assert_awaited_once_with(False)
+        self.assertEqual(phone.folder, self.music)
+        self.assertEqual((app.main_view.can_pop, app.appbar.leading), (True, None))
+        app.page.views.insert.assert_not_called()                # one screen only
+
+    async def test_holding_what_is_playing_opens_its_stars_and_tags(self):
+        app, phone = await self.make_app()
+        await app._edit_current()
+        app.page.show_dialog.assert_not_called()                 # nothing playing
+        await self.play_folder(app, phone)
+        await app._edit_current()
+        self.assertEqual(app.page.show_dialog.call_args.args[0].content.content.controls[0].value, "First")
+
+    async def test_deleting_what_is_playing_goes_on_with_the_next(self):
+        app, phone = await self.make_app()
+        await self.play_folder(app, phone)
+        first = Path(phone.current.path)
+        app._confirm_delete(first, "First")
+        await app.page.show_dialog.call_args.args[0].actions[1].on_click(None)
+        self.assertFalse(first.exists())
+        self.assertEqual((phone.current.title, app.audio.played[-1]), ("Second", "2 Second"))
+
+    async def test_changes_made_during_a_scan_are_not_lost(self):
+        app, phone = await self.make_app()
+        track = next(t for t in phone.tracks(ON_DEVICE) if t.title == "First")
+        real, looks = phone.look, []
+
+        def look(*args):                                         # on the other thread
+            looks.append(1)
+            found = real(*args)
+            if len(looks) == 1:
+                asyncio.run_coroutine_threadsafe(moved(), loop).result(5)
+            return found
+
+        async def moved():
+            phone.move(Path(track.path), self.music)
+        loop = asyncio.get_running_loop()
+        with mock.patch.object(phone, "look", look):
+            await app._rescan()
+        self.assertEqual(len(looks), 2)
+        self.assertEqual({Path(t.path).parent.name for t in phone.tracks(ON_DEVICE) if t.title == "First"}, {"Musiqiya"})
+
+    async def test_long_lists_are_drawn_in_parts(self):
+        app, phone = await self.make_app()
+        phone.set_view("tracks")
+        with mock.patch.object(view, "ROWS", 2):
+            app.rows = 2
+            app.rows_for = None
+            await app._refresh_list()
+            self.assertEqual(len(app.list.controls), 3)
+            await app.list.controls[-1].on_click(None)
+            self.assertEqual(len(app.list.controls), 3)          # all three songs, no button
+            self.assertIsInstance(app.list.controls[-1], ft.ListTile)
 
     async def test_asking_the_computer_for_a_song(self):
         from musiqiya.library import Track

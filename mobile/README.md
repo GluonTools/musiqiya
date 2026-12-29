@@ -15,9 +15,10 @@ phone and have the computer download them.
    in `armeabi-v7a`.)
 2. Open the downloaded file. Android asks once to allow installing apps from
    your browser (or file manager): allow it, then **Install**.
-3. Start Musiqiya. Under **Settings**, press **Allow access to the music
-   folder** and turn on *All files access* for Musiqiya: it needs it to read
-   the synced music and the other devices' plays, and to write its own.
+3. Start Musiqiya. It opens Android's *All files access* page: turn it on for
+   Musiqiya, which needs it to read the synced music and the other devices'
+   plays, and to write its own, stars and tags. While it is off, a red note on
+   the Listen screen has an **Allow** button.
 
 To get new versions automatically, add `https://github.com/GluonTools/musiqiya`
 to [Obtainium](https://obtainium.imranr.dev/).
@@ -44,12 +45,13 @@ found.
 
 - **Listen**: **Folders** browses the phone's Music folder (tap a folder to
   open it, Back or ← to go up, ▶ to play all of it, long-press to give it
-  tags); **Tracks** lists everything, sorted as you choose; **All** also
+  tags, move it or delete it); **Tracks** lists everything, sorted as you choose; **All** also
   shows tracks only on other devices. Tap a song to play it; the ones after
   it follow. ⏵ plays everything shown, ⤮ shuffles it. The tag button shows
   only songs with some tags, including the ones inherited from folders (see
   the computer's README).
-- **Long-press a song** to give it stars and tags, and to add it to playlists.
+- **Long-press a song**, or press the one playing at the bottom, to give it stars
+  and tags, add it to playlists, move it to another folder or delete it.
   **Listen → Playlists** shows them: open one to play, rename or delete it;
   long-press a song in it to move it. All of it is kept in the music folder, so
   it reaches the computer with the next sync.
