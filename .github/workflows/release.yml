@@ -132,10 +132,18 @@ jobs:
           done
           ls -l dist
 
+      # One download for each, so that trying a build does not mean downloading both.
       - uses: actions/upload-artifact@v4
         with:
-          name: musiqiya-android
-          path: mobile/dist/*.apk
+          name: musiqiya-android-arm64-v8a
+          path: mobile/dist/*-arm64-v8a.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musiqiya-android-armeabi-v7a
+          path: mobile/dist/*-armeabi-v7a.apk
+          if-no-files-found: error
 
   release:
     name: Publish the Release
